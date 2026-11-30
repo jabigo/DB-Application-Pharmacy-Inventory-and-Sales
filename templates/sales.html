@@ -1,0 +1,63 @@
+{% extends "base.html" %}
+{% block title %}Sales transactions{% endblock %}
+{% block content %}
+<h1 class="h3 mb-4">Sales transactions</h1>
+
+<form method="get" class="row g-2 align-items-end mb-3">
+  <div class="col-auto">
+    <label class="form-label mb-0" for="dateFrom">Date from</label>
+    <input class="form-control" id="dateFrom" name="dateFrom" type="date" value="{{ dateFrom or '' }}">
+  </div>
+  <div class="col-auto">
+    <label class="form-label mb-0" for="dateTo">to</label>
+    <input class="form-control" id="dateTo" name="dateTo" type="date" value="{{ dateTo or '' }}">
+  </div>
+  <div class="col-auto">
+    <label class="form-label mb-0" for="qtyMin">Item quantity from</label>
+    <input class="form-control" id="qtyMin" name="qtyMin" type="number" min="1" value="{{ qtyMin if qtyMin is not none else '' }}" style="width: 8rem">
+  </div>
+  <div class="col-auto">
+    <label class="form-label mb-0" for="qtyMax">to</label>
+    <input class="form-control" id="qtyMax" name="qtyMax" type="number" min="1" value="{{ qtyMax if qtyMax is not none else '' }}" style="width: 8rem">
+  </div>
+  <div class="col-auto">
+    <button class="btn btn-success">Filter</button>
+    <a class="btn btn-outline-secondary" href="{{ url_for('salesList') }}">Clear</a>
+  </div>
+</form>
+
+<table class="table table-sm table-bordered bg-white mb-5">
+  <thead><tr><th>Sale</th><th>Date and time</th><th>Payment</th><th>Items</th><th>Total</th><th></th></tr></thead>
+  {% for s in sales %}
+  <tr>
+    <td>#{{ s.transactionId }}</td>
+    <td>{{ s.transactionDatetime.strftime('%Y-%m-%d %H:%M') }}</td>
+    <td>{{ s.paymentMethod }}</td>
+    <td>{{ s.itemCount }}</td>
+    <td>{{ "%.2f"|format(s.total) }}</td>
+    <td class="text-nowrap">
+      <a class="btn btn-sm btn-outline-success" href="{{ url_for('viewSale', saleId=s.transactionId) }}">View</a>
+      <a class="btn btn-sm btn-outline-secondary" href="{{ url_for('editSale', saleId=s.transactionId) }}">Edit</a>
+      <form method="post" action="{{ url_for('deleteSale', saleId=s.transactionId) }}" class="d-inline"
+            onsubmit="return confirm('Delete sale #{{ s.transactionId }} and return its stock to the batches?')">
+        <button class="btn btn-sm btn-outline-danger">Delete</button>
+      </form>
+    </td>
+  </tr>
+  {% else %}
+  <tr><td colspan="6" class="text-muted">No sales transactions match.</td></tr>
+  {% endfor %}
+</table>
+
+<h2 class="h5">Add sales transaction</h2>
+<form method="post" action="{{ url_for('addSale') }}" class="card card-body" style="max-width: 480px">
+  <label class="form-label" for="newDatetime">Date and time</label>
+  <input class="form-control mb-2" id="newDatetime" name="transactionDatetime" type="datetime-local" value="{{ now }}" required>
+  <label class="form-label" for="newPayment">Payment method</label>
+  <select class="form-select mb-3" id="newPayment" name="paymentMethod" required>
+    {% for p in payment_methods %}<option>{{ p }}</option>{% endfor %}
+  </select>
+  <button class="btn btn-success">Add transaction</button>
+  <div class="form-text">You can add the items on the next page.</div>
+</form>
+{% endblock %}

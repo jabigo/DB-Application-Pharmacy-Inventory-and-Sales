@@ -1,0 +1,51 @@
+{% extends "base.html" %}
+{% block title %}Sales transaction history report{% endblock %}
+{% block content %}
+<h1 class="h3 mb-3">Sales transaction history report</h1>
+
+<form method="get" class="row g-2 align-items-end mb-4">
+  <div class="col-auto">
+    <label class="form-label mb-1" for="month">Month</label>
+    <select class="form-select" id="month" name="month" required>
+      <option value="" disabled {{ 'selected' if month is none }}>Select a month</option>
+      {% for num, name in months %}<option value="{{ num }}" {{ 'selected' if num == month }}>{{ name }}</option>{% endfor %}
+    </select>
+  </div>
+  <div class="col-auto">
+    <label class="form-label mb-1" for="year">Year</label>
+    <select class="form-select" id="year" name="year" required>
+      <option value="" disabled {{ 'selected' if year is none }}>Select a year</option>
+      {% for y in years %}<option value="{{ y }}" {{ 'selected' if y == year }}>{{ y }}</option>{% endfor %}
+    </select>
+  </div>
+  <div class="col-auto"><button class="btn btn-success">Generate report</button></div>
+</form>
+
+{% if not years %}
+  <p class="text-muted">No sales have been recorded yet, so there is nothing to report.</p>
+{% elif rows is none %}
+  <p class="text-muted">Pick a month and year and generate the report.</p>
+{% else %}
+  <h2 class="h5">{{ monthName }} {{ year }}</h2>
+  <p class="text-muted">Revenue is quantity sold times the price it was sold at. Transactions in this period: <strong>{{ totals.transactions }}</strong>.</p>
+  <table class="table table-sm table-bordered bg-white">
+    <thead><tr><th>Medicine</th><th class="text-end">Total quantity sold</th><th class="text-end">Total sales revenue</th></tr></thead>
+    {% for r in rows %}
+    <tr>
+      <td>{{ r.medicineName }} {{ r.dosage }}</td>
+      <td class="text-end">{{ r.totalQuantity }}</td>
+      <td class="text-end">{{ "{:,.2f}".format(r.totalRevenue) }}</td>
+    </tr>
+    {% else %}
+    <tr><td colspan="3" class="text-muted">No sales were recorded in {{ monthName }} {{ year }}.</td></tr>
+    {% endfor %}
+    <tfoot class="table-light fw-bold">
+      <tr>
+        <td>All medicines ({{ totals.transactions }} transaction(s))</td>
+        <td class="text-end">{{ totals.totalQuantity }}</td>
+        <td class="text-end">{{ "{:,.2f}".format(totals.totalRevenue) }}</td>
+      </tr>
+    </tfoot>
+  </table>
+{% endif %}
+{% endblock %}

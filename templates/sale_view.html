@@ -1,0 +1,61 @@
+{% extends "base.html" %}
+{% block title %}Sale #{{ sale.transactionId }}{% endblock %}
+{% block content %}
+<h1 class="h3 mb-4">Sale #{{ sale.transactionId }}</h1>
+
+<dl class="row bg-white border rounded p-3 mb-4">
+  <dt class="col-sm-3">Date and time</dt><dd class="col-sm-9">{{ sale.transactionDatetime.strftime('%Y-%m-%d %H:%M') }}</dd>
+  <dt class="col-sm-3">Payment method</dt><dd class="col-sm-9">{{ sale.paymentMethod }}</dd>
+  <dt class="col-sm-3">Items</dt><dd class="col-sm-9">{{ sale.itemCount }}</dd>
+  <dt class="col-sm-3">Total</dt><dd class="col-sm-9">{{ "%.2f"|format(sale.total) }}</dd>
+</dl>
+
+<h2 class="h5">Items</h2>
+<table class="table table-sm table-bordered bg-white mb-4">
+  <thead><tr><th>Item</th><th>Medicine</th><th>Batch</th><th>Quantity</th><th>Unit price</th><th>Line total</th><th></th></tr></thead>
+  {% for i in items %}
+  <tr>
+    <td>#{{ i.transactionItemId }}</td>
+    <td>{{ i.medicineName }} {{ i.dosage }}</td>
+    <td>{{ i.batchNumber }}</td>
+    <td>{{ i.quantitySold }}</td>
+    <td>{{ "%.2f"|format(i.unitPrice) }}</td>
+    <td>{{ "%.2f"|format(i.lineTotal) }}</td>
+    <td class="text-nowrap">
+      <a class="btn btn-sm btn-outline-secondary" href="{{ url_for('editSaleItem', itemId=i.transactionItemId) }}">Edit</a>
+      <form method="post" action="{{ url_for('deleteSaleItem', itemId=i.transactionItemId) }}" class="d-inline"
+            onsubmit="return confirm('Delete item #{{ i.transactionItemId }} and return its stock to the batch?')">
+        <input type="hidden" name="back" value="sale">
+        <button class="btn btn-sm btn-outline-danger">Delete</button>
+      </form>
+    </td>
+  </tr>
+  {% else %}
+  <tr><td colspan="7" class="text-muted">This sale has no items yet.</td></tr>
+  {% endfor %}
+  <tfoot>
+    <tr class="table-light"><th colspan="5" class="text-end">Sale total</th><th>{{ "%.2f"|format(sale.total) }}</th><th></th></tr>
+  </tfoot>
+</table>
+
+<h2 class="h5">Add item</h2>
+<form method="post" action="{{ url_for('addSaleItem') }}" class="card card-body mb-4" style="max-width: 480px">
+  <input type="hidden" name="transactionId" value="{{ sale.transactionId }}">
+  <input type="hidden" name="back" value="sale">
+  <label class="form-label" for="batchId">Batch</label>
+  <select class="form-select mb-2" id="batchId" name="batchId" required>
+    {% for b in batches %}
+    <option value="{{ b.batchId }}">{{ b.medicineName }} {{ b.dosage }} - {{ b.batchNumber }}, exp {{ b.expirationDate }}, {{ b.quantityRemaining }} left ({{ "%.2f"|format(b.unitPrice) }})</option>
+    {% endfor %}
+  </select>
+  <label class="form-label" for="quantitySold">Quantity sold</label>
+  <input class="form-control mb-2" id="quantitySold" name="quantitySold" type="number" min="1" value="1" required>
+  <label class="form-label" for="unitPrice">Unit price</label>
+  <input class="form-control mb-1" id="unitPrice" name="unitPrice" type="number" step="0.01" min="0.01" placeholder="Leave blank to use the medicine's price">
+  <div class="form-text mb-3">A sale that uses more than one batch is recorded as one item per batch.</div>
+  <button class="btn btn-success">Add item</button>
+</form>
+
+<a class="btn btn-outline-secondary" href="{{ url_for('salesList') }}">Back to list</a>
+<a class="btn btn-outline-secondary" href="{{ url_for('editSale', saleId=sale.transactionId) }}">Edit sale</a>
+{% endblock %}

@@ -1,0 +1,89 @@
+{% extends "base.html" %}
+{% block title %}Sales transaction items{% endblock %}
+{% block content %}
+<h1 class="h3 mb-4">Sales transaction items</h1>
+
+<form method="get" class="row g-2 align-items-end mb-3">
+  <div class="col-auto">
+    <label class="form-label mb-0" for="fTransaction">Transaction</label>
+    <select class="form-select" id="fTransaction" name="transactionId">
+      <option value="">All</option>
+      {% for t in transactions %}
+      <option value="{{ t.transactionId }}" {{ 'selected' if transactionId == t.transactionId|string }}>#{{ t.transactionId }} - {{ t.transactionDatetime.strftime('%Y-%m-%d') }}</option>
+      {% endfor %}
+    </select>
+  </div>
+  <div class="col-auto">
+    <label class="form-label mb-0" for="fMedicine">Medicine</label>
+    <select class="form-select" id="fMedicine" name="medicineId">
+      <option value="">All</option>
+      {% for m in medicines %}
+      <option value="{{ m.medicineId }}" {{ 'selected' if medicineId == m.medicineId|string }}>{{ m.medicineId }} - {{ m.medicineName }} {{ m.dosage }}</option>
+      {% endfor %}
+    </select>
+  </div>
+  <div class="col-auto">
+    <label class="form-label mb-0" for="fBatch">Batch</label>
+    <select class="form-select" id="fBatch" name="batchId">
+      <option value="">All</option>
+      {% for b in allBatches %}
+      <option value="{{ b.batchId }}" {{ 'selected' if batchId == b.batchId|string }}>{{ b.batchNumber }} - {{ b.medicineName }}</option>
+      {% endfor %}
+    </select>
+  </div>
+  <div class="col-auto">
+    <button class="btn btn-success">Filter</button>
+    <a class="btn btn-outline-secondary" href="{{ url_for('saleItems') }}">Clear</a>
+  </div>
+</form>
+
+<table class="table table-sm table-bordered bg-white mb-5">
+  <thead><tr><th>Item</th><th>Sale</th><th>Medicine</th><th>Batch</th><th>Quantity</th><th>Unit price</th><th>Line total</th><th></th></tr></thead>
+  {% for i in items %}
+  <tr>
+    <td>#{{ i.transactionItemId }}</td>
+    <td><a href="{{ url_for('viewSale', saleId=i.transactionId) }}">#{{ i.transactionId }}</a></td>
+    <td>{{ i.medicineName }} {{ i.dosage }}</td>
+    <td>{{ i.batchNumber }}</td>
+    <td>{{ i.quantitySold }}</td>
+    <td>{{ "%.2f"|format(i.unitPrice) }}</td>
+    <td>{{ "%.2f"|format(i.lineTotal) }}</td>
+    <td class="text-nowrap">
+      <a class="btn btn-sm btn-outline-secondary" href="{{ url_for('editSaleItem', itemId=i.transactionItemId) }}">Edit</a>
+      <form method="post" action="{{ url_for('deleteSaleItem', itemId=i.transactionItemId) }}" class="d-inline"
+            onsubmit="return confirm('Delete item #{{ i.transactionItemId }} and return its stock to the batch?')">
+        <input type="hidden" name="back" value="items">
+        <button class="btn btn-sm btn-outline-danger">Delete</button>
+      </form>
+    </td>
+  </tr>
+  {% else %}
+  <tr><td colspan="8" class="text-muted">No items match.</td></tr>
+  {% endfor %}
+  <tfoot>
+    <tr class="table-light"><th colspan="6" class="text-end">{{ items|length }} item(s), total</th><th>{{ "%.2f"|format(items|sum(attribute='lineTotal')) }}</th><th></th></tr>
+  </tfoot>
+</table>
+
+<h2 class="h5">Add item</h2>
+<form method="post" action="{{ url_for('addSaleItem') }}" class="card card-body" style="max-width: 480px">
+  <input type="hidden" name="back" value="items">
+  <label class="form-label" for="newTransaction">Sale</label>
+  <select class="form-select mb-2" id="newTransaction" name="transactionId" required>
+    {% for t in transactions %}
+    <option value="{{ t.transactionId }}" {{ 'selected' if transactionId == t.transactionId|string }}>#{{ t.transactionId }} - {{ t.transactionDatetime.strftime('%Y-%m-%d %H:%M') }}</option>
+    {% endfor %}
+  </select>
+  <label class="form-label" for="newBatch">Batch</label>
+  <select class="form-select mb-2" id="newBatch" name="batchId" required>
+    {% for b in batches %}
+    <option value="{{ b.batchId }}">{{ b.medicineName }} {{ b.dosage }} - {{ b.batchNumber }}, exp {{ b.expirationDate }}, {{ b.quantityRemaining }} left</option>
+    {% endfor %}
+  </select>
+  <label class="form-label" for="newQty">Quantity sold</label>
+  <input class="form-control mb-2" id="newQty" name="quantitySold" type="number" min="1" value="1" required>
+  <label class="form-label" for="newPrice">Unit price</label>
+  <input class="form-control mb-3" id="newPrice" name="unitPrice" type="number" step="0.01" min="0.01" placeholder="Leave blank to use the medicine's price">
+  <button class="btn btn-success">Add item</button>
+</form>
+{% endblock %}

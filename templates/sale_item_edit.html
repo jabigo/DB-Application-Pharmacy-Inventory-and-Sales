@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% block title %}Edit sale item #{{ item.transactionItemId }}{% endblock %}
+{% block content %}
+<h1 class="h3 mb-4">Edit sale item #{{ item.transactionItemId }}</h1>
+<p class="text-muted">
+  Part of <a href="{{ url_for('viewSale', saleId=item.transactionId) }}">sale #{{ item.transactionId }}</a>:
+  {{ item.medicineName }} {{ item.dosage }}, batch {{ item.batchNumber }} (expires {{ item.expirationDate }}).
+  The sale, medicine and batch cannot be changed.
+</p>
+<form method="post" action="{{ url_for('updateSaleItem', itemId=item.transactionItemId) }}" class="card card-body" style="max-width: 480px">
+  <label class="form-label" for="quantitySold">Quantity sold</label>
+  <input class="form-control mb-2" id="quantitySold" name="quantitySold" type="number" min="1" value="{{ item.quantitySold }}" required>
+  <label class="form-label" for="unitPrice">Unit price</label>
+  <input class="form-control mb-1" id="unitPrice" name="unitPrice" type="number" step="0.01" min="0.01" value="{{ item.unitPrice }}" required>
+  <div class="form-text mb-3">Changing the quantity also adjusts the batch's remaining stock.</div>
+  <div>
+    <button class="btn btn-success">Save changes</button>
+    <a class="btn btn-outline-secondary" href="{{ url_for('viewSale', saleId=item.transactionId) }}">Cancel</a>
+  </div>
+</form>
+{% endblock %}

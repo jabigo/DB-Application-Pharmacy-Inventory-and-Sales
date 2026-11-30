@@ -59,6 +59,30 @@
       </div>
     </a>
   </div>
+  <div class="col">
+    <a href="{{ url_for('salesList') }}" class="card h-100 text-decoration-none text-body">
+      <div class="card-body">
+        <h2 class="h5 text-success">Sales transactions</h2>
+        <p class="mb-0 text-muted">Add, edit, view and filter sales by date and item quantity.</p>
+      </div>
+    </a>
+  </div>
+  <div class="col">
+    <a href="{{ url_for('saleItems') }}" class="card h-100 text-decoration-none text-body">
+      <div class="card-body">
+        <h2 class="h5 text-success">Sales transaction items</h2>
+        <p class="mb-0 text-muted">Manage the items sold in each sale, by sale, medicine or batch.</p>
+      </div>
+    </a>
+  </div>
+  <div class="col">
+    <a href="{{ url_for('salesHistoryReport') }}" class="card h-100 text-decoration-none text-body">
+      <div class="card-body">
+        <h2 class="h5 text-success">Sales history report</h2>
+        <p class="mb-0 text-muted">See quantity sold and revenue per medicine for a month.</p>
+      </div>
+    </a>
+  </div>
 </div>
 
 <!-- This is the previous dashboard -->

@@ -1,5 +1,7 @@
+import calendar
 import os
-from datetime import date, timedelta
+from contextlib import contextmanager
+from datetime import date, datetime, timedelta
 
 import mysql.connector
 from flask import Flask, abort, flash, redirect, render_template, request, url_for
@@ -395,6 +397,380 @@ def profitMargin():
     )
     return render_template("profit_margin.html", rows=rows, month=month, year=year)
 
+class SaleError(Exception):
+    """A business-rule problem to show the user as a flash message."""
+
+
+@contextmanager
+def transaction():
+    """One DB transaction: commits on success, rolls back on any error."""
+    conn = get_conn()
+    try:
+        conn.start_transaction()
+        cur = conn.cursor(dictionary=True)
+        yield cur
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+
+
+def err_text(e):
+    return e.msg if isinstance(e, Error) else str(e)
+
+
+def to_sql_datetime(value):
+    """'2026-11-30T20:15' (datetime-local input) -> '2026-11-30 20:15:00'."""
+    if not value:
+        raise SaleError("Date and time is required.")
+    return value.replace("T", " ")[:16] + ":00"
+
+
+def to_int(value, label):
+    try:
+        n = int(value)
+    except (TypeError, ValueError):
+        raise SaleError(f"{label} must be a whole number.")
+    if n < 1:
+        raise SaleError(f"{label} must be at least 1.")
+    return n
+
+
+def sellable_batches():
+    """Unexpired batches that still have stock, for the 'add item' dropdowns."""
+    return query(
+        """SELECT b.batchId, b.batchNumber, b.expirationDate, b.quantityRemaining,
+                  m.medicineName, m.dosage, m.unitPrice
+           FROM InventoryBatch b
+           JOIN Medicine m ON m.medicineId = b.medicineId
+           WHERE b.quantityRemaining > 0 AND b.expirationDate > CURDATE()
+           ORDER BY m.medicineName, b.expirationDate"""
+    )
+
+@app.route("/sales")
+def salesList():
+    f = request.args
+    dateFrom = f.get("dateFrom") or None
+    dateTo = f.get("dateTo") or None
+    qtyMin = f.get("qtyMin", type=int)
+    qtyMax = f.get("qtyMax", type=int)
+
+    where, params = [], []
+    if dateFrom:
+        where.append("DATE(v.transactionDatetime) >= %s")
+        params.append(dateFrom)
+    if dateTo:
+        where.append("DATE(v.transactionDatetime) <= %s")
+        params.append(dateTo)
+    if qtyMin is not None or qtyMax is not None:
+        # a transaction matches if at least one of its items is within the quantity range
+        cond = ["i.transactionId = v.transactionId"]
+        if qtyMin is not None:
+            cond.append("i.quantitySold >= %s")
+            params.append(qtyMin)
+        if qtyMax is not None:
+            cond.append("i.quantitySold <= %s")
+            params.append(qtyMax)
+        where.append("EXISTS (SELECT 1 FROM SalesTransactionItem i WHERE " + " AND ".join(cond) + ")")
+
+    sql = "SELECT v.* FROM vwSaleTotals v"
+    if where:
+        sql += " WHERE " + " AND ".join(where)
+    sql += " ORDER BY v.transactionDatetime DESC, v.transactionId DESC"
+
+    rows = query(sql, tuple(params))
+    return render_template(
+        "sales.html", sales=rows, payment_methods=PAYMENT_METHODS,
+        now=datetime.now().strftime("%Y-%m-%dT%H:%M"),
+        dateFrom=dateFrom, dateTo=dateTo, qtyMin=qtyMin, qtyMax=qtyMax,
+    )
+
+
+@app.route("/sales/add", methods=["POST"])
+def addSale():
+    f = request.form
+    conn = get_conn()
+    try:
+        cur = conn.cursor()
+        cur.execute(
+            "INSERT INTO SalesTransaction (transactionDatetime, paymentMethod) VALUES (%s, %s)",
+            (to_sql_datetime(f.get("transactionDatetime")), f["paymentMethod"]),
+        )
+        conn.commit()
+        flash("Transaction created. Add its items below.", "success")
+        return redirect(url_for("viewSale", saleId=cur.lastrowid))
+    except (Error, SaleError) as e:
+        flash(err_text(e), "danger")
+        return redirect(url_for("salesList"))
+    finally:
+        conn.close()
+
+
+@app.route("/sales/<int:saleId>")
+def viewSale(saleId):
+    rows = query("SELECT * FROM vwSaleTotals WHERE transactionId = %s", (saleId,))
+    if not rows:
+        abort(404)
+    items = query(
+        """SELECT i.transactionItemId, i.medicineId, i.batchId, m.medicineName, m.dosage,
+                  b.batchNumber, i.quantitySold, i.unitPrice, i.quantitySold * i.unitPrice AS lineTotal
+           FROM SalesTransactionItem i
+           JOIN Medicine m ON m.medicineId = i.medicineId
+           JOIN InventoryBatch b ON b.batchId = i.batchId
+           WHERE i.transactionId = %s
+           ORDER BY i.transactionItemId""",
+        (saleId,),
+    )
+    return render_template("sale_view.html", sale=rows[0], items=items, batches=sellable_batches())
+
+
+@app.route("/sales/<int:saleId>/edit")
+def editSale(saleId):
+    rows = query("SELECT * FROM SalesTransaction WHERE transactionId = %s", (saleId,))
+    if not rows:
+        abort(404)
+    sale = rows[0]
+    return render_template(
+        "sale_edit.html", sale=sale, payment_methods=PAYMENT_METHODS,
+        dtValue=sale["transactionDatetime"].strftime("%Y-%m-%dT%H:%M"),
+    )
+
+
+@app.route("/sales/<int:saleId>/update", methods=["POST"])
+def updateSale(saleId):
+    f = request.form
+    try:
+        dt = to_sql_datetime(f.get("transactionDatetime"))
+    except SaleError as e:
+        flash(str(e), "danger")
+        return redirect(url_for("editSale", saleId=saleId))
+    return run(
+        "UPDATE SalesTransaction SET transactionDatetime = %s, paymentMethod = %s WHERE transactionId = %s",
+        (dt, f["paymentMethod"], saleId),
+        "Transaction updated.",
+        "salesList",
+    )
+
+
+@app.route("/sales/<int:saleId>/delete", methods=["POST"])
+def deleteSale(saleId):
+    try:
+        with transaction() as cur:
+            # put the sold quantities back into their batches, then delete (items cascade)
+            cur.execute(
+                """UPDATE InventoryBatch b
+                   JOIN SalesTransactionItem i ON i.batchId = b.batchId
+                   SET b.quantityRemaining = b.quantityRemaining + i.quantitySold
+                   WHERE i.transactionId = %s""",
+                (saleId,),
+            )
+            cur.execute("DELETE FROM SalesTransaction WHERE transactionId = %s", (saleId,))
+        flash("Transaction deleted and its stock returned to the batches.", "success")
+    except (Error, SaleError) as e:
+        flash(err_text(e), "danger")
+    return redirect(url_for("salesList"))
+
+def after_item(transactionId, back):
+    if back == "sale":
+        return redirect(url_for("viewSale", saleId=transactionId))
+    return redirect(url_for("saleItems"))
+
+
+@app.route("/sale-items")
+def saleItems():
+    f = request.args
+    transactionId = f.get("transactionId") or None
+    medicineId = f.get("medicineId") or None
+    batchId = f.get("batchId") or None
+    items = query(
+        """SELECT i.transactionItemId, i.transactionId, i.medicineId, i.batchId,
+                  m.medicineName, m.dosage, b.batchNumber,
+                  i.quantitySold, i.unitPrice, i.quantitySold * i.unitPrice AS lineTotal
+           FROM SalesTransactionItem i
+           JOIN Medicine m ON m.medicineId = i.medicineId
+           JOIN InventoryBatch b ON b.batchId = i.batchId
+           WHERE (%s IS NULL OR i.transactionId = %s)
+             AND (%s IS NULL OR i.medicineId = %s)
+             AND (%s IS NULL OR i.batchId = %s)
+           ORDER BY i.transactionId DESC, i.transactionItemId""",
+        (transactionId, transactionId, medicineId, medicineId, batchId, batchId),
+    )
+    transactions = query(
+        "SELECT transactionId, transactionDatetime FROM SalesTransaction ORDER BY transactionId DESC"
+    )
+    medicines = query("SELECT medicineId, medicineName, dosage FROM Medicine ORDER BY medicineName")
+    allBatches = query(
+        """SELECT b.batchId, b.batchNumber, m.medicineName
+           FROM InventoryBatch b JOIN Medicine m ON m.medicineId = b.medicineId
+           ORDER BY b.batchNumber"""
+    )
+    return render_template(
+        "sale_items.html", items=items, transactions=transactions, medicines=medicines,
+        allBatches=allBatches, batches=sellable_batches(),
+        transactionId=transactionId, medicineId=medicineId, batchId=batchId,
+    )
+
+
+@app.route("/sale-items/add", methods=["POST"])
+def addSaleItem():
+    f = request.form
+    back = f.get("back", "items")
+    transactionId = f.get("transactionId")
+    conn = get_conn()
+    try:
+        qty = to_int(f.get("quantitySold"), "Quantity")
+        cur = conn.cursor(dictionary=True)
+        cur.execute(
+            """SELECT b.medicineId, m.unitPrice
+               FROM InventoryBatch b JOIN Medicine m ON m.medicineId = b.medicineId
+               WHERE b.batchId = %s""",
+            (f.get("batchId"),),
+        )
+        batch = cur.fetchone()
+        if not batch:
+            raise SaleError("Choose a batch.")
+        price = f.get("unitPrice") or batch["unitPrice"]
+        # triggers reject expired/insufficient batches and deduct the batch stock
+        cur.execute(
+            """INSERT INTO SalesTransactionItem (transactionId, medicineId, batchId, quantitySold, unitPrice)
+               VALUES (%s, %s, %s, %s, %s)""",
+            (transactionId, batch["medicineId"], f["batchId"], qty, price),
+        )
+        conn.commit()
+        flash("Item added; batch stock updated.", "success")
+    except (Error, SaleError) as e:
+        conn.rollback()
+        flash(err_text(e), "danger")
+    finally:
+        conn.close()
+    return after_item(transactionId, back)
+
+
+@app.route("/sale-items/<int:itemId>/edit")
+def editSaleItem(itemId):
+    rows = query(
+        """SELECT i.*, m.medicineName, m.dosage, b.batchNumber, b.expirationDate
+           FROM SalesTransactionItem i
+           JOIN Medicine m ON m.medicineId = i.medicineId
+           JOIN InventoryBatch b ON b.batchId = i.batchId
+           WHERE i.transactionItemId = %s""",
+        (itemId,),
+    )
+    if not rows:
+        abort(404)
+    return render_template("sale_item_edit.html", item=rows[0])
+
+
+@app.route("/sale-items/<int:itemId>/update", methods=["POST"])
+def updateSaleItem(itemId):
+    f = request.form
+    transactionId = None
+    try:
+        newQty = to_int(f.get("quantitySold"), "Quantity")
+        price = f.get("unitPrice")
+        if not price or float(price) <= 0:
+            raise SaleError("Unit price must be greater than 0.")
+        with transaction() as cur:
+            cur.execute(
+                "SELECT transactionId, batchId, quantitySold FROM SalesTransactionItem "
+                "WHERE transactionItemId = %s FOR UPDATE", (itemId,))
+            old = cur.fetchone()
+            if not old:
+                raise SaleError("Item not found.")
+            transactionId = old["transactionId"]
+            delta = newQty - old["quantitySold"]
+            if delta:
+                cur.execute(
+                    "SELECT expirationDate, quantityRemaining FROM InventoryBatch "
+                    "WHERE batchId = %s FOR UPDATE", (old["batchId"],))
+                b = cur.fetchone()
+                if delta > 0 and b["expirationDate"] <= date.today():
+                    raise SaleError("Cannot sell more from an expired batch.")
+                if delta > 0 and b["quantityRemaining"] < delta:
+                    raise SaleError("Not enough stock left in that batch.")
+                cur.execute(
+                    "UPDATE InventoryBatch SET quantityRemaining = quantityRemaining - %s WHERE batchId = %s",
+                    (delta, old["batchId"]))
+            cur.execute(
+                "UPDATE SalesTransactionItem SET quantitySold = %s, unitPrice = %s WHERE transactionItemId = %s",
+                (newQty, price, itemId))
+        flash("Item updated; batch stock adjusted.", "success")
+    except (Error, SaleError, ValueError) as e:
+        flash(err_text(e), "danger")
+        return redirect(url_for("editSaleItem", itemId=itemId))
+    return redirect(url_for("viewSale", saleId=transactionId))
+
+
+@app.route("/sale-items/<int:itemId>/delete", methods=["POST"])
+def deleteSaleItem(itemId):
+    back = request.form.get("back", "items")
+    transactionId = None
+    try:
+        with transaction() as cur:
+            cur.execute(
+                "SELECT transactionId, batchId, quantitySold FROM SalesTransactionItem "
+                "WHERE transactionItemId = %s FOR UPDATE", (itemId,))
+            old = cur.fetchone()
+            if not old:
+                raise SaleError("Item not found.")
+            transactionId = old["transactionId"]
+            cur.execute(
+                "UPDATE InventoryBatch SET quantityRemaining = quantityRemaining + %s WHERE batchId = %s",
+                (old["quantitySold"], old["batchId"]))
+            cur.execute("DELETE FROM SalesTransactionItem WHERE transactionItemId = %s", (itemId,))
+        flash("Item deleted and its stock returned to the batch.", "success")
+    except (Error, SaleError) as e:
+        flash(err_text(e), "danger")
+    return after_item(transactionId, back)
+
+@app.route("/reports/sales-history")
+def salesHistoryReport():
+    years = [
+        r["year"] for r in query(
+            "SELECT DISTINCT YEAR(transactionDatetime) AS year FROM SalesTransaction ORDER BY year DESC")
+    ]
+    months = [(i, calendar.month_name[i]) for i in range(1, 13)]
+    month = request.args.get("month", type=int)
+    year = request.args.get("year", type=int)
+    rows, totals = None, None
+
+    if month is not None and year is not None:
+        if month not in range(1, 13) or year not in years:
+            flash("Choose a month and year from the lists.", "danger")
+        else:
+            rows = query(
+                """SELECT m.medicineName, m.dosage,
+                          SUM(i.quantitySold) AS totalQuantity,
+                          SUM(i.quantitySold * i.unitPrice) AS totalRevenue
+                   FROM SalesTransactionItem i
+                   JOIN SalesTransaction t ON t.transactionId = i.transactionId
+                   JOIN Medicine m ON m.medicineId = i.medicineId
+                   WHERE MONTH(t.transactionDatetime) = %s AND YEAR(t.transactionDatetime) = %s
+                   GROUP BY m.medicineId, m.medicineName, m.dosage
+                   ORDER BY totalRevenue DESC, m.medicineName""",
+                (month, year),
+            )
+            txnCount = query(
+                """SELECT COUNT(*) AS n FROM SalesTransaction
+                   WHERE MONTH(transactionDatetime) = %s AND YEAR(transactionDatetime) = %s""",
+                (month, year),
+            )[0]["n"]
+            totals = {
+                "transactions": txnCount,
+                "totalQuantity": sum(r["totalQuantity"] for r in rows),
+                "totalRevenue": sum(r["totalRevenue"] for r in rows),
+            }
+
+    return render_template(
+        "sales_history_report.html", years=years, months=months, month=month, year=year,
+        monthName=calendar.month_name[month] if month in range(1, 13) else None,
+        rows=rows, totals=totals,
+    )
 
 if __name__ == "__main__":
     app.run(debug=True)
+
+
+

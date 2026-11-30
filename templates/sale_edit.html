@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% block title %}Edit sale #{{ sale.transactionId }}{% endblock %}
+{% block content %}
+<h1 class="h3 mb-4">Edit sale #{{ sale.transactionId }}</h1>
+<form method="post" action="{{ url_for('updateSale', saleId=sale.transactionId) }}" class="card card-body" style="max-width: 480px">
+  <label class="form-label" for="transactionDatetime">Date and time</label>
+  <input class="form-control mb-2" id="transactionDatetime" name="transactionDatetime" type="datetime-local" value="{{ dtValue }}" required>
+  <label class="form-label" for="paymentMethod">Payment method</label>
+  <select class="form-select mb-3" id="paymentMethod" name="paymentMethod" required>
+    {% for p in payment_methods %}<option {{ 'selected' if sale.paymentMethod == p }}>{{ p }}</option>{% endfor %}
+  </select>
+  <div>
+    <button class="btn btn-success">Save changes</button>
+    <a class="btn btn-outline-secondary" href="{{ url_for('salesList') }}">Cancel</a>
+  </div>
+</form>
+{% endblock %}
