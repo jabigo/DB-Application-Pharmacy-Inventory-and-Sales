@@ -1,0 +1,66 @@
+{% extends "base.html" %}
+{% block title %}Purchase order items{% endblock %}
+{% block content %}
+<h1 class="h3 mb-4">Purchase order items</h1>
+
+<form method="get" class="row g-2 align-items-end mb-3">
+  <div class="col-auto">
+    <label class="form-label mb-0" for="medicineId">Medicine</label>
+    <select class="form-select" id="medicineId" name="medicineId">
+      <option value="">All</option>
+      {% for m in medicines %}
+      <option value="{{ m.medicineId }}" {{ 'selected' if medicineId == m.medicineId|string }}>{{ m.medicineId }} - {{ m.medicineName }} {{ m.dosage }}</option>
+      {% endfor %}
+    </select>
+  </div>
+  <div class="col-auto">
+    <label class="form-label mb-0" for="orderId">Order ID</label>
+    <input class="form-control" id="orderId" name="orderId" type="number" min="1" value="{{ orderId or '' }}" style="width: 8rem">
+  </div>
+  <div class="col-auto">
+    <button class="btn btn-success">Filter</button>
+    <a class="btn btn-outline-secondary" href="{{ url_for('purchaseOrderItems') }}">Clear</a>
+  </div>
+</form>
+
+<table class="table table-sm table-bordered bg-white mb-5">
+  <thead><tr><th>Item</th><th>Order</th><th>Medicine</th><th>Quantity</th><th>Unit cost</th><th>Total cost</th><th></th></tr></thead>
+  {% for i in items %}
+  <tr>
+    <td>#{{ i.orderItemId }}</td>
+    <td><a href="{{ url_for('viewPurchaseOrder', orderId=i.orderId) }}">#{{ i.orderId }}</a></td>
+    <td>{{ i.medicineName }} {{ i.dosage }}</td>
+    <td>{{ i.quantityOrdered }}</td><td>{{ "%.2f"|format(i.unitCost) }}</td><td>{{ "%.2f"|format(i.totalCost) }}</td>
+    <td class="text-nowrap">
+      <a class="btn btn-sm btn-outline-secondary" href="{{ url_for('editPurchaseOrderItem', orderItemId=i.orderItemId) }}">Edit</a>
+      <form method="post" action="{{ url_for('deletePurchaseOrderItem', orderItemId=i.orderItemId) }}" class="d-inline"
+            onsubmit="return confirm('Delete item #{{ i.orderItemId }}?')">
+        <button class="btn btn-sm btn-outline-danger">Delete</button>
+      </form>
+    </td>
+  </tr>
+  {% else %}
+  <tr><td colspan="7" class="text-muted">No items match.</td></tr>
+  {% endfor %}
+  <tfoot>
+    <tr class="table-light"><th colspan="5" class="text-end">{{ items|length }} item(s), total</th><th>{{ "%.2f"|format(items|sum(attribute='totalCost')) }}</th><th></th></tr>
+  </tfoot>
+</table>
+
+<h2 class="h5">Add item</h2>
+<form method="post" action="{{ url_for('addPurchaseOrderItem') }}" class="card card-body" style="max-width: 480px">
+  <label class="form-label" for="newOrderId">Order</label>
+  <select class="form-select mb-2" id="newOrderId" name="orderId" required>
+    {% for o in orders %}<option value="{{ o.orderId }}" {{ 'selected' if orderId == o.orderId|string }}>#{{ o.orderId }} - {{ o.status }}, ordered {{ o.orderDate }}</option>{% endfor %}
+  </select>
+  <label class="form-label" for="newMedicineId">Medicine</label>
+  <select class="form-select mb-2" id="newMedicineId" name="medicineId" required>
+    {% for m in medicines %}<option value="{{ m.medicineId }}">{{ m.medicineName }} {{ m.dosage }}</option>{% endfor %}
+  </select>
+  <label class="form-label" for="quantityOrdered">Quantity ordered</label>
+  <input class="form-control mb-2" id="quantityOrdered" name="quantityOrdered" type="number" min="1" value="1" required>
+  <label class="form-label" for="unitCost">Unit cost</label>
+  <input class="form-control mb-3" id="unitCost" name="unitCost" type="number" step="0.01" min="0" required>
+  <button class="btn btn-success">Add item</button>
+</form>
+{% endblock %}

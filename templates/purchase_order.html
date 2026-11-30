@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{% block title %}Purchase order #{{ order.orderId }}{% endblock %}
+{% block content %}
+<h1 class="h3 mb-4">Purchase order #{{ order.orderId }}</h1>
+
+<dl class="row bg-white border rounded p-3 mb-4">
+  <dt class="col-sm-3">Supplier</dt><dd class="col-sm-9">{{ order.supplierId }} - {{ order.supplierName }}</dd>
+  <dt class="col-sm-3">Order date</dt><dd class="col-sm-9">{{ order.orderDate }}</dd>
+  <dt class="col-sm-3">Expected delivery</dt><dd class="col-sm-9">{{ order.expectedDeliveryDate }}</dd>
+  <dt class="col-sm-3">Date received</dt><dd class="col-sm-9">{{ order.dateReceived or '-' }}</dd>
+  <dt class="col-sm-3">Status</dt><dd class="col-sm-9">{{ order.status }}</dd>
+</dl>
+
+<h2 class="h5">Items</h2>
+<table class="table table-sm table-bordered bg-white mb-4">
+  <thead><tr><th>Item</th><th>Medicine</th><th>Quantity</th><th>Unit cost</th><th>Total cost</th></tr></thead>
+  {% for i in items %}
+  <tr>
+    <td>#{{ i.orderItemId }}</td><td>{{ i.medicineName }} {{ i.dosage }}</td>
+    <td>{{ i.quantityOrdered }}</td><td>{{ "%.2f"|format(i.unitCost) }}</td><td>{{ "%.2f"|format(i.totalCost) }}</td>
+  </tr>
+  {% else %}
+  <tr><td colspan="5" class="text-muted">This order has no items yet.</td></tr>
+  {% endfor %}
+  <tfoot>
+    <tr class="table-light"><th colspan="4" class="text-end">Order total</th><th>{{ "%.2f"|format(items|sum(attribute='totalCost')) }}</th></tr>
+  </tfoot>
+</table>
+
+<a class="btn btn-outline-secondary" href="{{ url_for('purchaseOrders') }}">Back to list</a>
+<a class="btn btn-outline-success" href="{{ url_for('purchaseOrderItems', orderId=order.orderId) }}">Manage items</a>
+<a class="btn btn-outline-secondary" href="{{ url_for('editPurchaseOrder', orderId=order.orderId) }}">Edit order</a>
+{% endblock %}

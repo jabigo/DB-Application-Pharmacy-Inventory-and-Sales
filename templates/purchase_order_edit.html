@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% block title %}Edit purchase order #{{ order.orderId }}{% endblock %}
+{% block content %}
+<h1 class="h3 mb-4">Edit purchase order #{{ order.orderId }}</h1>
+<form method="post" action="{{ url_for('updatePurchaseOrder', orderId=order.orderId) }}" class="card card-body" style="max-width: 480px">
+  <label class="form-label" for="supplierId">Supplier</label>
+  <select class="form-select mb-2" id="supplierId" name="supplierId" required>
+    {% for s in suppliers %}
+    <option value="{{ s.supplierId }}" {{ 'selected' if order.supplierId == s.supplierId }}>{{ s.supplierId }} - {{ s.supplierName }}</option>
+    {% endfor %}
+  </select>
+  <label class="form-label" for="orderDate">Order date</label>
+  <input class="form-control mb-2" id="orderDate" name="orderDate" type="date" value="{{ order.orderDate }}" required>
+  <label class="form-label" for="expectedDeliveryDate">Expected delivery date</label>
+  <input class="form-control mb-2" id="expectedDeliveryDate" name="expectedDeliveryDate" type="date" value="{{ order.expectedDeliveryDate }}" required>
+  <label class="form-label" for="status">Status</label>
+  <select class="form-select mb-2" id="status" name="status" required>
+    {% for s in ['Pending', 'Received', 'Cancelled'] %}<option {{ 'selected' if order.status == s }}>{{ s }}</option>{% endfor %}
+  </select>
+  <label class="form-label" for="dateReceived">Date received</label>
+  <input class="form-control" id="dateReceived" name="dateReceived" type="date" value="{{ order.dateReceived or '' }}">
+  <div class="form-text mb-3">Fill this in only when the status is Received.</div>
+  <div>
+    <button class="btn btn-success">Save changes</button>
+    <a class="btn btn-outline-secondary" href="{{ url_for('purchaseOrders') }}">Cancel</a>
+  </div>
+</form>
+{% endblock %}
