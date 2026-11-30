@@ -6,7 +6,7 @@ from flask import Flask, abort, flash, redirect, render_template, request, url_f
 from mysql.connector import Error
 
 # templates/ sits at the top of the repo, next to src/
-app = Flask(__name__, template_folder="../template")
+app = Flask(__name__, template_folder="../templates")
 app.secret_key = "change-me"  # needed for flash messages
 
 DB_CONFIG = {
