@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% block title %}Edit supplier{% endblock %}
+{% block content %}
+<h1 class="h3 mb-4">Edit supplier</h1>
+<form method="post" action="{{ url_for('updateSupplier', supplierId=supplier.supplierId) }}" class="card card-body" style="max-width: 480px">
+  <label class="form-label" for="supplierName">Supplier name</label>
+  <input class="form-control mb-3" id="supplierName" name="supplierName" maxlength="100" value="{{ supplier.supplierName }}" required>
+  <label class="form-label" for="contactPerson">Contact person</label>
+  <input class="form-control mb-3" id="contactPerson" name="contactPerson" maxlength="100" value="{{ supplier.contactPerson }}" required>
+  <label class="form-label" for="contactNumber">Contact number</label>
+  <input class="form-control mb-3" id="contactNumber" name="contactNumber" maxlength="13" pattern="[0-9]{4}-[0-9]{3}-[0-9]{4}"
+         title="Format: 0927-555-0105" value="{{ supplier.contactNumber }}" required>
+  <label class="form-label" for="streetAddress">Street address</label>
+  <input class="form-control mb-3" id="streetAddress" name="streetAddress" maxlength="100" value="{{ supplier.streetAddress }}" required>
+  <label class="form-label" for="city">City</label>
+  <input class="form-control mb-3" id="city" name="city" maxlength="100" value="{{ supplier.city }}" required>
+  <div>
+    <button class="btn btn-success">Save changes</button>
+    <a class="btn btn-link" href="{{ url_for('suppliers') }}">Cancel</a>
+  </div>
+</form>
+{% endblock %}

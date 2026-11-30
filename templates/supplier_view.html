@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% block title %}{{ supplier.supplierName }}{% endblock %}
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-3">
+  <h1 class="h3 mb-0">{{ supplier.supplierName }}</h1>
+  <div>
+    <a class="btn btn-outline-secondary" href="{{ url_for('editSupplier', supplierId=supplier.supplierId) }}">Edit</a>
+    <a class="btn btn-link" href="{{ url_for('suppliers') }}">Back to suppliers</a>
+  </div>
+</div>
+
+<dl class="row bg-white border rounded p-3 mb-4" style="max-width: 560px">
+  <dt class="col-sm-4">Supplier ID</dt><dd class="col-sm-8">{{ supplier.supplierId }}</dd>
+  <dt class="col-sm-4">Contact person</dt><dd class="col-sm-8">{{ supplier.contactPerson }}</dd>
+  <dt class="col-sm-4">Contact number</dt><dd class="col-sm-8">{{ supplier.contactNumber }}</dd>
+  <dt class="col-sm-4">Address</dt><dd class="col-sm-8">{{ supplier.streetAddress }}, {{ supplier.city }}</dd>
+</dl>
+
+<h2 class="h5">Purchase orders</h2>
+<table class="table table-sm table-bordered bg-white">
+  <thead><tr><th>Order</th><th>Ordered</th><th>Expected</th><th>Received</th><th>Status</th></tr></thead>
+  {% for o in orders %}
+  <tr>
+    <td>#{{ o.orderId }}</td><td>{{ o.orderDate }}</td><td>{{ o.expectedDeliveryDate }}</td>
+    <td>{{ o.dateReceived or '' }}</td><td>{{ o.status }}</td>
+  </tr>
+  {% else %}
+  <tr><td colspan="5" class="text-muted">No purchase orders from this supplier yet.</td></tr>
+  {% endfor %}
+</table>
+{% endblock %}

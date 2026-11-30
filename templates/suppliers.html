@@ -1,0 +1,51 @@
+{% extends "base.html" %}
+{% block title %}Suppliers{% endblock %}
+{% block content %}
+<h1 class="h3 mb-4">Suppliers</h1>
+
+<form method="get" class="row g-2 align-items-end mb-3">
+  <div class="col-auto">
+    <label class="form-label mb-1" for="city">City</label>
+    <select class="form-select" id="city" name="city">
+      <option value="">All cities</option>
+      {% for c in cities %}<option value="{{ c.city }}" {{ 'selected' if c.city == city }}>{{ c.city }}</option>{% endfor %}
+    </select>
+  </div>
+  <div class="col-auto">
+    <button class="btn btn-outline-success">Filter</button>
+    {% if city %}<a class="btn btn-link" href="{{ url_for('suppliers') }}">Clear</a>{% endif %}
+  </div>
+</form>
+
+<table class="table table-sm table-bordered bg-white mb-5">
+  <thead><tr><th>ID</th><th>Supplier</th><th>Contact person</th><th>Contact number</th><th>Address</th><th>City</th><th></th></tr></thead>
+  {% for s in suppliers %}
+  <tr>
+    <td>{{ s.supplierId }}</td>
+    <td><a href="{{ url_for('viewSupplier', supplierId=s.supplierId) }}">{{ s.supplierName }}</a></td>
+    <td>{{ s.contactPerson }}</td><td>{{ s.contactNumber }}</td>
+    <td>{{ s.streetAddress }}</td><td>{{ s.city }}</td>
+    <td class="text-nowrap">
+      <a class="btn btn-sm btn-outline-secondary" href="{{ url_for('editSupplier', supplierId=s.supplierId) }}">Edit</a>
+      <form method="post" action="{{ url_for('deleteSupplier', supplierId=s.supplierId) }}" class="d-inline"
+            onsubmit="return confirm('Delete {{ s.supplierName|e }}?');">
+        <button class="btn btn-sm btn-outline-danger">Delete</button>
+      </form>
+    </td>
+  </tr>
+  {% else %}
+  <tr><td colspan="7" class="text-muted">No suppliers found{{ ' in ' ~ city if city }}.</td></tr>
+  {% endfor %}
+</table>
+
+<h2 class="h5">Add supplier</h2>
+<form method="post" action="{{ url_for('addSupplier') }}" class="card card-body" style="max-width: 480px">
+  <input class="form-control mb-2" name="supplierName" maxlength="100" placeholder="Supplier name" required>
+  <input class="form-control mb-2" name="contactPerson" maxlength="100" placeholder="Contact person" required>
+  <input class="form-control mb-2" name="contactNumber" maxlength="13" pattern="[0-9]{4}-[0-9]{3}-[0-9]{4}"
+         title="Format: 0927-555-0105" placeholder="Contact number (0927-555-0105)" required>
+  <input class="form-control mb-2" name="streetAddress" maxlength="100" placeholder="Street address" required>
+  <input class="form-control mb-3" name="city" maxlength="100" placeholder="City" required>
+  <button class="btn btn-success">Add supplier</button>
+</form>
+{% endblock %}

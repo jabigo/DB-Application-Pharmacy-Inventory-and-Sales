@@ -1,0 +1,43 @@
+{% extends "base.html" %}
+{% block title %}Supplier Restocking Report{% endblock %}
+{% block content %}
+<h1 class="h3 mb-3">Supplier Restocking Report</h1>
+
+<form method="get" class="row g-2 align-items-end mb-4">
+  <div class="col-auto">
+    <label class="form-label mb-1" for="year">Year</label>
+    <select class="form-select" id="year" name="year" required>
+      <option value="" disabled {{ 'selected' if year is none }}>Select a year</option>
+      {% for y in years %}<option value="{{ y }}" {{ 'selected' if y == year }}>{{ y }}</option>{% endfor %}
+    </select>
+  </div>
+  <div class="col-auto"><button class="btn btn-success">Generate report</button></div>
+</form>
+
+{% if not years %}
+  <p class="text-muted">No received purchase orders yet, so there is nothing to report.</p>
+{% elif rows is none %}
+  <p class="text-muted">Pick a year and generate the report.</p>
+{% else %}
+  <p class="text-muted">Received purchase orders in {{ year }}, counted by the date they were received.</p>
+  <table class="table table-sm table-bordered bg-white">
+    <thead><tr><th>Supplier</th><th class="text-end">Orders received</th><th class="text-end">Total quantity ordered</th><th class="text-end">Total purchase cost</th></tr></thead>
+    {% for r in rows %}
+    <tr>
+      <td>{{ r.supplierName }}</td>
+      <td class="text-end">{{ r.ordersReceived }}</td>
+      <td class="text-end">{{ r.totalQuantity }}</td>
+      <td class="text-end">{{ "{:,.2f}".format(r.totalCost) }}</td>
+    </tr>
+    {% endfor %}
+    <tfoot class="table-light fw-bold">
+      <tr>
+        <td>All suppliers</td>
+        <td class="text-end">{{ totals.ordersReceived }}</td>
+        <td class="text-end">{{ totals.totalQuantity }}</td>
+        <td class="text-end">{{ "{:,.2f}".format(totals.totalCost) }}</td>
+      </tr>
+    </tfoot>
+  </table>
+{% endif %}
+{% endblock %}
