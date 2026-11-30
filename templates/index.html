@@ -1,6 +1,52 @@
 {% extends "base.html" %}
 {% block content %}
 <h1 class="h3 mb-4">Dashboard</h1>
+{# one card per module; add a card here when a new page is ready (inventory batches, suppliers, sales records) #}
+<div class="row row-cols-1 row-cols-md-3 g-4">
+  <div class="col">
+    <a href="{{ url_for('medicines') }}" class="card h-100 text-decoration-none text-body">
+      <div class="card-body">
+        <h2 class="h5 text-success">Medicines</h2>
+        <p class="mb-0 text-muted">View medicines and their stock, and add new ones.</p>
+      </div>
+    </a>
+  </div>
+  <div class="col">
+    <a href="{{ url_for('new_sale') }}" class="card h-100 text-decoration-none text-body">
+      <div class="card-body">
+        <h2 class="h5 text-success">New sale</h2>
+        <p class="mb-0 text-muted">Record a sale from the earliest-expiring batch.</p>
+      </div>
+    </a>
+  </div>
+  <div class="col">
+    <a href="{{ url_for('purchaseOrders') }}" class="card h-100 text-decoration-none text-body">
+      <div class="card-body">
+        <h2 class="h5 text-success">Purchase orders</h2>
+        <p class="mb-0 text-muted">Add, edit, view and filter orders to suppliers.</p>
+      </div>
+    </a>
+  </div>
+  <div class="col">
+    <a href="{{ url_for('purchaseOrderItems') }}" class="card h-100 text-decoration-none text-body">
+      <div class="card-body">
+        <h2 class="h5 text-success">Order items</h2>
+        <p class="mb-0 text-muted">Manage the medicines listed on each purchase order.</p>
+      </div>
+    </a>
+  </div>
+  <div class="col">
+    <a href="{{ url_for('profitMargin') }}" class="card h-100 text-decoration-none text-body">
+      <div class="card-body">
+        <h2 class="h5 text-success">Profit margin report</h2>
+        <p class="mb-0 text-muted">Compare each medicine's sales revenue to its purchase cost for a month.</p>
+      </div>
+    </a>
+  </div>
+</div>
+
+<!-- This is the previous dashboard -->
+<!-- <h1 class="h3 mb-4">Dashboard</h1>
 <div class="row g-4">
   <div class="col-lg-5">
     <h2 class="h5">Low stock</h2>
@@ -42,5 +88,7 @@
       {% endfor %}
     </table>
   </div>
-</div>
+</div> -->
+
+
 {% endblock %}
