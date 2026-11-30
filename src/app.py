@@ -1,17 +1,18 @@
 import os
+from datetime import date, timedelta
 
 import mysql.connector
-from flask import Flask, flash, redirect, render_template, request, url_for
+from flask import Flask, abort, flash, redirect, render_template, request, url_for
 from mysql.connector import Error
 
 # templates/ sits at the top of the repo, next to src/
-app = Flask(__name__, template_folder="../templates")
+app = Flask(__name__, template_folder="../template")
 app.secret_key = "change-me"  # needed for flash messages
 
 DB_CONFIG = {
     "host": os.getenv("DB_HOST", "localhost"),
     "user": os.getenv("DB_USER", "root"),
-    "password": os.getenv("DB_PASSWORD", ""),
+    "password": os.getenv("DB_PASSWORD", ""),# follow your own sql setup
     "database": os.getenv("DB_NAME", "pharmacyDb"),
 }
 
@@ -50,12 +51,7 @@ def run(sql, params, ok_msg, back_to):
 
 @app.route("/")
 def index():
-    low_stock = query("SELECT * FROM vwLowStock ORDER BY stock, medicineName")
-    expiring = query(
-        "SELECT * FROM vwExpiringBatches ORDER BY (status = 'Expired'), expirationDate LIMIT 10"
-    )
-    sales = query("SELECT * FROM vwSaleTotals ORDER BY transactionDatetime DESC LIMIT 10")
-    return render_template("index.html", low_stock=low_stock, expiring=expiring, sales=sales)
+    return render_template("index.html")
 
 
 @app.route("/medicines")
@@ -102,6 +98,193 @@ def new_sale():
         "FROM Medicine ORDER BY medicineName"
     )
     return render_template("new_sale.html", medicines=meds, payment_methods=PAYMENT_METHODS)
+
+@app.route("/purchase-orders")
+def purchaseOrders():
+    f = request.args
+    status = f.get("status") or None
+    supplierId = f.get("supplierId") or None
+    dateFrom = f.get("dateFrom") or None
+    dateTo = f.get("dateTo") or None
+    # a blank filter becomes None (NULL), and (NULL IS NULL OR ...) matches everything
+    orders = query(
+        """SELECT po.orderId, po.supplierId, s.supplierName, po.orderDate, po.expectedDeliveryDate,
+                  po.dateReceived, po.status,
+                  COUNT(poi.orderItemId) AS itemCount,
+                  COALESCE(SUM(poi.totalCost), 0) AS totalCost
+           FROM PurchaseOrder po
+           JOIN Supplier s ON s.supplierId = po.supplierId
+           LEFT JOIN PurchaseOrderItem poi ON poi.orderId = po.orderId
+           WHERE (%s IS NULL OR po.status = %s)
+             AND (%s IS NULL OR po.supplierId = %s)
+             AND (%s IS NULL OR po.orderDate >= %s)
+             AND (%s IS NULL OR po.orderDate <= %s)
+           GROUP BY po.orderId, po.supplierId, s.supplierName, po.orderDate,
+                    po.expectedDeliveryDate, po.dateReceived, po.status
+           ORDER BY po.orderDate DESC, po.orderId DESC""",
+        (status, status, supplierId, supplierId, dateFrom, dateFrom, dateTo, dateTo),
+    )
+    suppliers = query("SELECT supplierId, supplierName FROM Supplier ORDER BY supplierName")
+    return render_template(
+        "purchase_orders.html", orders=orders, suppliers=suppliers, today=date.today(),
+        status=status, supplierId=supplierId, dateFrom=dateFrom, dateTo=dateTo,
+    )
+
+
+@app.route("/purchase-orders/add", methods=["POST"])
+def addPurchaseOrder():
+    f = request.form
+    today = date.today()
+    expected_delivery = today + timedelta(days=7)
+    return run(
+        """INSERT INTO PurchaseOrder (supplierId, orderDate, expectedDeliveryDate, dateReceived, status)
+           VALUES (%s, %s, %s, %s, %s)""",
+        (f["supplierId"], today, expected_delivery, None, "Pending"),
+        "Purchase order added.",
+        "purchaseOrders",
+    )
+
+
+@app.route("/purchase-orders/<int:orderId>")
+def viewPurchaseOrder(orderId):
+    rows = query(
+        """SELECT po.orderId, po.supplierId, s.supplierName, po.orderDate,
+                  po.expectedDeliveryDate, po.dateReceived, po.status
+           FROM PurchaseOrder po
+           JOIN Supplier s ON s.supplierId = po.supplierId
+           WHERE po.orderId = %s""",
+        (orderId,),
+    )
+    if not rows:
+        abort(404)
+    items = query(
+        """SELECT poi.orderItemId, m.medicineName, m.dosage,
+                  poi.quantityOrdered, poi.unitCost, poi.totalCost
+           FROM PurchaseOrderItem poi
+           JOIN Medicine m ON m.medicineId = poi.medicineId
+           WHERE poi.orderId = %s
+           ORDER BY m.medicineName""",
+        (orderId,),
+    )
+    return render_template("purchase_order.html", order=rows[0], items=items)
+
+
+@app.route("/purchase-orders/<int:orderId>/edit")
+def editPurchaseOrder(orderId):
+    rows = query("SELECT * FROM PurchaseOrder WHERE orderId = %s", (orderId,))
+    if not rows:
+        abort(404)
+    suppliers = query("SELECT supplierId, supplierName FROM Supplier ORDER BY supplierName")
+    return render_template("purchase_order_edit.html", order=rows[0], suppliers=suppliers)
+
+
+@app.route("/purchase-orders/<int:orderId>/update", methods=["POST"])
+def updatePurchaseOrder(orderId):
+    f = request.form
+    return run(
+        """UPDATE PurchaseOrder
+           SET supplierId = %s, orderDate = %s, expectedDeliveryDate = %s, dateReceived = %s, status = %s
+           WHERE orderId = %s""",
+        (f["supplierId"], f["orderDate"], f["expectedDeliveryDate"],
+         f["dateReceived"] or None, f["status"], orderId),
+        "Purchase order updated.",
+        "purchaseOrders",
+    )
+
+
+@app.route("/purchase-orders/<int:orderId>/delete", methods=["POST"])
+def deletePurchaseOrder(orderId):
+    # the order's items are deleted with it (ON DELETE CASCADE)
+    return run(
+        "DELETE FROM PurchaseOrder WHERE orderId = %s", (orderId,),
+        "Purchase order deleted.", "purchaseOrders",
+    )
+
+
+@app.route("/purchase-order-items")
+def purchaseOrderItems():
+    f = request.args
+    medicineId = f.get("medicineId") or None
+    orderId = f.get("orderId") or None
+    items = query(
+        """SELECT poi.orderItemId, poi.orderId, poi.medicineId, m.medicineName, m.dosage,
+                  poi.quantityOrdered, poi.unitCost, poi.totalCost
+           FROM PurchaseOrderItem poi
+           JOIN Medicine m ON m.medicineId = poi.medicineId
+           WHERE (%s IS NULL OR poi.medicineId = %s)
+             AND (%s IS NULL OR poi.orderId = %s)
+           ORDER BY poi.orderId DESC, m.medicineName""",
+        (medicineId, medicineId, orderId, orderId),
+    )
+    medicines = query("SELECT medicineId, medicineName, dosage FROM Medicine ORDER BY medicineName")
+    orders = query("SELECT orderId, orderDate, status FROM PurchaseOrder ORDER BY orderId DESC")
+    return render_template(
+        "purchase_order_items.html", items=items, medicines=medicines, orders=orders,
+        medicineId=medicineId, orderId=orderId,
+    )
+
+
+@app.route("/purchase-order-items/add", methods=["POST"])
+def addPurchaseOrderItem():
+    f = request.form
+    return run(
+        """INSERT INTO PurchaseOrderItem (orderId, medicineId, quantityOrdered, unitCost)
+           VALUES (%s, %s, %s, %s)""",
+        (f["orderId"], f["medicineId"], f["quantityOrdered"], f["unitCost"]),
+        "Item added.",
+        "purchaseOrderItems",
+    )
+
+
+@app.route("/purchase-order-items/<int:orderItemId>/edit")
+def editPurchaseOrderItem(orderItemId):
+    rows = query("SELECT * FROM PurchaseOrderItem WHERE orderItemId = %s", (orderItemId,))
+    if not rows:
+        abort(404)
+    medicines = query("SELECT medicineId, medicineName, dosage FROM Medicine ORDER BY medicineName")
+    return render_template("purchase_order_item_edit.html", item=rows[0], medicines=medicines)
+
+
+@app.route("/purchase-order-items/<int:orderItemId>/update", methods=["POST"])
+def updatePurchaseOrderItem(orderItemId):
+    f = request.form
+    return run(
+        """UPDATE PurchaseOrderItem SET medicineId = %s, quantityOrdered = %s, unitCost = %s
+           WHERE orderItemId = %s""",
+        (f["medicineId"], f["quantityOrdered"], f["unitCost"], orderItemId),
+        "Item updated.",
+        "purchaseOrderItems",
+    )
+
+
+@app.route("/purchase-order-items/<int:orderItemId>/delete", methods=["POST"])
+def deletePurchaseOrderItem(orderItemId):
+    return run(
+        "DELETE FROM PurchaseOrderItem WHERE orderItemId = %s", (orderItemId,),
+        "Item deleted.", "purchaseOrderItems",
+    )
+
+
+@app.route("/reports/profit-margin")
+def profitMargin():
+    month = request.args.get("month", date.today().month, type=int)
+    year = request.args.get("year", date.today().year, type=int)
+    rows = query(
+        """SELECT m.medicineName, m.dosage,
+                  SUM(sti.quantitySold) AS unitsSold,
+                  SUM(sti.quantitySold * sti.unitPrice) AS revenue,
+                  SUM(sti.quantitySold * ib.unitCost) AS cost,
+                  SUM(sti.quantitySold * sti.unitPrice) - SUM(sti.quantitySold * ib.unitCost) AS profit
+           FROM SalesTransactionItem sti
+           JOIN SalesTransaction st ON st.transactionId = sti.transactionId
+           JOIN InventoryBatch ib ON ib.batchId = sti.batchId
+           JOIN Medicine m ON m.medicineId = sti.medicineId
+           WHERE MONTH(st.transactionDatetime) = %s AND YEAR(st.transactionDatetime) = %s
+           GROUP BY m.medicineId, m.medicineName, m.dosage
+           ORDER BY profit DESC""",
+        (month, year),
+    )
+    return render_template("profit_margin.html", rows=rows, month=month, year=year)
 
 
 if __name__ == "__main__":
