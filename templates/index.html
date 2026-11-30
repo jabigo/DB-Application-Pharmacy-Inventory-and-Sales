@@ -20,6 +20,14 @@
     </a>
   </div>
   <div class="col">
+    <a href="{{ url_for('suppliers') }}" class="card h-100 text-decoration-none text-body">
+      <div class="card-body">
+        <h2 class="h5 text-success">Suppliers</h2>
+        <p class="mb-0 text-muted">Add, edit, view and filter suppliers by city.</p>
+      </div>
+    </a>
+  </div>
+  <div class="col">
     <a href="{{ url_for('purchaseOrders') }}" class="card h-100 text-decoration-none text-body">
       <div class="card-body">
         <h2 class="h5 text-success">Purchase orders</h2>
@@ -32,6 +40,14 @@
       <div class="card-body">
         <h2 class="h5 text-success">Order items</h2>
         <p class="mb-0 text-muted">Manage the medicines listed on each purchase order.</p>
+      </div>
+    </a>
+  </div>
+  <div class="col">
+    <a href="{{ url_for('restockingReport') }}" class="card h-100 text-decoration-none text-body">
+      <div class="card-body">
+        <h2 class="h5 text-success">Supplier restocking report</h2>
+        <p class="mb-0 text-muted">See each supplier's received orders, quantity ordered and purchase cost for a year.</p>
       </div>
     </a>
   </div>
