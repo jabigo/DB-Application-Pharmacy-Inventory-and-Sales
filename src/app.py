@@ -99,6 +99,75 @@ def new_sale():
     )
     return render_template("new_sale.html", medicines=meds, payment_methods=PAYMENT_METHODS)
 
+@app.route("/suppliers")
+def suppliers():
+    city = request.args.get("city") or None
+    rows = query(
+        """SELECT supplierId, supplierName, contactPerson, contactNumber, streetAddress, city
+           FROM Supplier
+           WHERE (%s IS NULL OR city = %s)
+           ORDER BY supplierName""",
+        (city, city),
+    )
+    cities = query("SELECT DISTINCT city FROM Supplier ORDER BY city")
+    return render_template("suppliers.html", suppliers=rows, cities=cities, city=city)
+
+
+@app.route("/suppliers/add", methods=["POST"])
+def addSupplier():
+    f = request.form
+    return run(
+        """INSERT INTO Supplier (supplierName, contactPerson, contactNumber, streetAddress, city)
+           VALUES (%s, %s, %s, %s, %s)""",
+        (f["supplierName"], f["contactPerson"], f["contactNumber"], f["streetAddress"], f["city"]),
+        "Supplier added.",
+        "suppliers",
+    )
+
+
+@app.route("/suppliers/<int:supplierId>")
+def viewSupplier(supplierId):
+    rows = query("SELECT * FROM Supplier WHERE supplierId = %s", (supplierId,))
+    if not rows:
+        abort(404)
+    orders = query(
+        """SELECT orderId, orderDate, expectedDeliveryDate, dateReceived, status
+           FROM PurchaseOrder
+           WHERE supplierId = %s
+           ORDER BY orderDate DESC""",
+        (supplierId,),
+    )
+    return render_template("supplier_view.html", supplier=rows[0], orders=orders)
+
+
+@app.route("/suppliers/<int:supplierId>/edit")
+def editSupplier(supplierId):
+    rows = query("SELECT * FROM Supplier WHERE supplierId = %s", (supplierId,))
+    if not rows:
+        abort(404)
+    return render_template("supplier_edit.html", supplier=rows[0])
+
+
+@app.route("/suppliers/<int:supplierId>/update", methods=["POST"])
+def updateSupplier(supplierId):
+    f = request.form
+    return run(
+        """UPDATE Supplier
+           SET supplierName = %s, contactPerson = %s, contactNumber = %s, streetAddress = %s, city = %s
+           WHERE supplierId = %s""",
+        (f["supplierName"], f["contactPerson"], f["contactNumber"], f["streetAddress"], f["city"], supplierId),
+        "Supplier updated.",
+        "suppliers",
+    )
+
+
+@app.route("/suppliers/<int:supplierId>/delete", methods=["POST"])
+def deleteSupplier(supplierId):
+    return run(
+        "DELETE FROM Supplier WHERE supplierId = %s", (supplierId,),
+        "Supplier deleted.", "suppliers",
+    )
+
 @app.route("/purchase-orders")
 def purchaseOrders():
     f = request.args
@@ -264,6 +333,46 @@ def deletePurchaseOrderItem(orderItemId):
         "Item deleted.", "purchaseOrderItems",
     )
 
+@app.route("/reports/supplier-restocking")
+def restockingReport():
+    years = [
+        r["year"]
+        for r in query(
+            "SELECT DISTINCT YEAR(dateReceived) AS year FROM PurchaseOrder "
+            "WHERE status = 'Received' ORDER BY year DESC"
+        )
+    ]
+    year = request.args.get("year", type=int)
+    rows, totals = None, None
+
+    if year is not None:
+        if year not in years:
+            flash("Choose a year from the list.", "danger")
+        else:
+            rows = query(
+                """SELECT s.supplierId, s.supplierName,
+                          COUNT(DISTINCT po.orderId) AS ordersReceived,
+                          COALESCE(SUM(poi.quantityOrdered), 0) AS totalQuantity,
+                          COALESCE(SUM(poi.totalCost), 0) AS totalCost
+                   FROM Supplier s
+                   LEFT JOIN PurchaseOrder po
+                          ON po.supplierId = s.supplierId
+                         AND po.status = 'Received'
+                         AND YEAR(po.dateReceived) = %s
+                   LEFT JOIN PurchaseOrderItem poi ON poi.orderId = po.orderId
+                   GROUP BY s.supplierId, s.supplierName
+                   ORDER BY totalCost DESC, s.supplierName""",
+                (year,),
+            )
+            totals = {
+                "ordersReceived": sum(r["ordersReceived"] for r in rows),
+                "totalQuantity": sum(r["totalQuantity"] for r in rows),
+                "totalCost": sum(r["totalCost"] for r in rows),
+            }
+
+    return render_template(
+        "restocking_report.html", years=years, year=year, rows=rows, totals=totals
+    )
 
 @app.route("/reports/profit-margin")
 def profitMargin():
