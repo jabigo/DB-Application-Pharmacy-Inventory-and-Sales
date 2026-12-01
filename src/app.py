@@ -389,7 +389,8 @@ def viewPurchaseOrder(orderId):
            ORDER BY m.medicineName""",
         (orderId,),
     )
-    return render_template("purchase_order.html", order=rows[0], items=items)
+    medicines = query("SELECT medicineId, medicineName, dosage FROM Medicine ORDER BY medicineName")
+    return render_template("purchase_order.html", order=rows[0], items=items, medicines=medicines)
 
 
 @app.route("/purchase-orders/<int:orderId>/edit")
@@ -450,13 +451,18 @@ def purchaseOrderItems():
 @app.route("/purchase-order-items/add", methods=["POST"])
 def addPurchaseOrderItem():
     f = request.form
-    return run(
+    response = run(
         """INSERT INTO PurchaseOrderItem (orderId, medicineId, quantityOrdered, unitCost)
            VALUES (%s, %s, %s, %s)""",
         (f["orderId"], f["medicineId"], f["quantityOrdered"], f["unitCost"]),
         "Item added.",
         "purchaseOrderItems",
     )
+    if f.get("back") == "order":
+        return redirect(url_for("viewPurchaseOrder", orderId=f["orderId"]))
+    if f.get("stayOnOrder"):
+        return redirect(url_for("purchaseOrderItems", orderId=f["orderId"]))
+    return response
 
 
 @app.route("/purchase-order-items/<int:orderItemId>/edit")
