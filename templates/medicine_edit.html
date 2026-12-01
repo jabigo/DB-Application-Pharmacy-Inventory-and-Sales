@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% block title %}Edit medicine{% endblock %}
+{% block content %}
+<h1 class="h3 mb-4">Edit medicine</h1>
+<form method="post" action="{{ url_for('updateMedicine', medicineId=medicine.medicineId) }}" class="card card-body" style="max-width: 480px">
+  <label class="form-label" for="medicineName">Brand name</label>
+  <input class="form-control mb-3" id="medicineName" name="medicineName" maxlength="100" value="{{ medicine.medicineName }}" required>
+  <label class="form-label" for="genericName">Generic name</label>
+  <input class="form-control mb-3" id="genericName" name="genericName" maxlength="100" value="{{ medicine.genericName }}" required>
+  <label class="form-label" for="dosage">Dosage</label>
+  <input class="form-control mb-3" id="dosage" name="dosage" maxlength="100" value="{{ medicine.dosage }}" required>
+  <label class="form-label" for="unitPrice">Unit price</label>
+  <input class="form-control mb-1" id="unitPrice" name="unitPrice" type="number" step="0.01" min="0.01" value="{{ medicine.unitPrice }}" required>
+  <div class="form-text mb-3">Past sales keep the price they were sold at.</div>
+  <div class="form-check mb-3">
+    <input class="form-check-input" type="checkbox" name="prescriptionRequired" id="rx" {{ 'checked' if medicine.prescriptionRequired }}>
+    <label class="form-check-label" for="rx">Prescription required</label>
+  </div>
+  <div>
+    <button class="btn btn-success">Save changes</button>
+    <a class="btn btn-link" href="{{ url_for('medicines') }}">Cancel</a>
+  </div>
+</form>
+{% endblock %}

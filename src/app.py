@@ -21,9 +21,42 @@ DB_CONFIG = {
 # must match the paymentMethod ENUM in SalesTransaction
 PAYMENT_METHODS = ["Cash", "GCash", "Maya", "Credit Card", "Debit Card"]
 
+# a medicine is "low stock" when its usable (unexpired) stock is at or below this
+LOW_STOCK_LEVEL = 50
+
+# usable stock per medicine: only batches that have not expired are counted
+MEDICINE_STOCK = """SELECT m.medicineId, m.medicineName, m.genericName, m.dosage, m.unitPrice,
+                           m.prescriptionRequired,
+                           COALESCE(SUM(CASE WHEN b.expirationDate > CURDATE()
+                                             THEN b.quantityRemaining END), 0) AS stock
+                    FROM Medicine m
+                    LEFT JOIN InventoryBatch b ON b.medicineId = m.medicineId"""
+MEDICINE_GROUP = """GROUP BY m.medicineId, m.medicineName, m.genericName, m.dosage,
+                             m.unitPrice, m.prescriptionRequired"""
+
+# one row per sale with its item count and total
+SALE_TOTALS = """SELECT t.transactionId, t.transactionDatetime, t.paymentMethod,
+                        COUNT(i.transactionItemId) AS itemCount,
+                        COALESCE(SUM(i.quantitySold * i.unitPrice), 0) AS total
+                 FROM SalesTransaction t
+                 LEFT JOIN SalesTransactionItem i ON i.transactionId = t.transactionId
+                 GROUP BY t.transactionId, t.transactionDatetime, t.paymentMethod"""
+
 
 def get_conn():
     return mysql.connector.connect(**DB_CONFIG)
+
+
+def friendly(e):
+    # Turns mysql error codes into readable messages
+    messages = {
+        1451: "This record can't be deleted because other records (batches, orders, or sales) still use it.",
+        1452: "A selected value doesn't exist. Check the supplier, medicine, order, or batch.",
+        1062: "That value already exists, and it must be unique.",
+        3819: "A value isn't allowed. Check that prices and quantities are above zero and the dates make sense.",
+        4025: "A value isn't allowed. Check that prices and quantities are above zero and the dates make sense.",
+    }
+    return messages.get(e.errno, e.msg)
 
 
 def query(sql, params=()):
@@ -45,7 +78,7 @@ def run(sql, params, ok_msg, back_to):
         conn.commit()
         flash(ok_msg, "success")
     except Error as e:
-        flash(e.msg, "danger")
+        flash(friendly(e), "danger")
     finally:
         conn.close()
     return redirect(url_for(back_to))
@@ -58,8 +91,48 @@ def index():
 
 @app.route("/medicines")
 def medicines():
-    rows = query("SELECT * FROM vwMedicineStock ORDER BY medicineName")
-    return render_template("medicines.html", medicines=rows)
+    f = request.args
+    stock = f.get("stock") or None
+    prescription = f.get("prescription") or None
+    expiryFrom = f.get("expiryFrom") or None
+    expiryTo = f.get("expiryTo") or None
+
+    where, whereParams, having, havingParams = [], [], [], []
+    if prescription in ("0", "1"):
+        where.append("m.prescriptionRequired = %s")
+        whereParams.append(int(prescription))
+    if expiryFrom or expiryTo:
+        # medicines that have a batch with stock left expiring inside the range
+        cond = ["x.medicineId = m.medicineId", "x.quantityRemaining > 0"]
+        if expiryFrom:
+            cond.append("x.expirationDate >= %s")
+            whereParams.append(expiryFrom)
+        if expiryTo:
+            cond.append("x.expirationDate <= %s")
+            whereParams.append(expiryTo)
+        where.append("EXISTS (SELECT 1 FROM InventoryBatch x WHERE " + " AND ".join(cond) + ")")
+    if stock == "out":
+        having.append("stock = 0")
+    elif stock == "low":
+        having.append("stock > 0 AND stock <= %s")
+        havingParams.append(LOW_STOCK_LEVEL)
+    elif stock == "in":
+        having.append("stock > %s")
+        havingParams.append(LOW_STOCK_LEVEL)
+
+    sql = MEDICINE_STOCK
+    if where:
+        sql += " WHERE " + " AND ".join(where)
+    sql += " " + MEDICINE_GROUP
+    if having:
+        sql += " HAVING " + " AND ".join(having)
+    sql += " ORDER BY m.medicineName"
+
+    rows = query(sql, tuple(whereParams + havingParams))
+    return render_template(
+        "medicines.html", medicines=rows, lowLevel=LOW_STOCK_LEVEL,
+        stock=stock, prescription=prescription, expiryFrom=expiryFrom, expiryTo=expiryTo,
+    )
 
 
 @app.route("/medicines/add", methods=["POST"])
@@ -75,24 +148,104 @@ def add_medicine():
     )
 
 
+@app.route("/medicines/<int:medicineId>")
+def viewMedicine(medicineId):
+    rows = query(MEDICINE_STOCK + " WHERE m.medicineId = %s " + MEDICINE_GROUP, (medicineId,))
+    if not rows:
+        abort(404)
+    batches = query(
+        """SELECT batchId, batchNumber, dateReceived, quantityReceived, quantityRemaining,
+                  unitCost, expirationDate,
+                  CASE WHEN expirationDate <= CURDATE() THEN 'Expired' ELSE 'Valid' END AS status
+           FROM InventoryBatch
+           WHERE medicineId = %s
+           ORDER BY expirationDate""",
+        (medicineId,),
+    )
+    return render_template("medicine_view.html", medicine=rows[0], batches=batches, lowLevel=LOW_STOCK_LEVEL)
+
+
+@app.route("/medicines/<int:medicineId>/edit")
+def editMedicine(medicineId):
+    rows = query("SELECT * FROM Medicine WHERE medicineId = %s", (medicineId,))
+    if not rows:
+        abort(404)
+    return render_template("medicine_edit.html", medicine=rows[0])
+
+
+@app.route("/medicines/<int:medicineId>/update", methods=["POST"])
+def updateMedicine(medicineId):
+    f = request.form
+    return run(
+        """UPDATE Medicine
+           SET medicineName = %s, genericName = %s, dosage = %s, unitPrice = %s, prescriptionRequired = %s
+           WHERE medicineId = %s""",
+        (f["medicineName"], f["genericName"], f["dosage"], f["unitPrice"],
+         1 if f.get("prescriptionRequired") else 0, medicineId),
+        "Medicine updated.",
+        "medicines",
+    )
+
+
+@app.route("/medicines/<int:medicineId>/delete", methods=["POST"])
+def deleteMedicine(medicineId):
+    return run(
+        "DELETE FROM Medicine WHERE medicineId = %s", (medicineId,),
+        "Medicine deleted.", "medicines",
+    )
+
+
+def sell_fefo(cur, medicine_id, quantity, payment):
+    """Sell from the earliest-expiring batches first. A sale spanning several batches is
+    recorded as one sale item per batch, and each batch's stock is reduced."""
+    cur.execute("SELECT unitPrice FROM Medicine WHERE medicineId = %s", (medicine_id,))
+    med = cur.fetchone()
+    if not med:
+        raise SaleError("Choose a medicine.")
+    cur.execute(
+        """SELECT batchId, quantityRemaining FROM InventoryBatch
+           WHERE medicineId = %s AND quantityRemaining > 0 AND expirationDate > CURDATE()
+           ORDER BY expirationDate, batchId
+           FOR UPDATE""",
+        (medicine_id,),
+    )
+    batches = cur.fetchall()
+    if sum(b["quantityRemaining"] for b in batches) < quantity:
+        raise SaleError("Not enough unexpired stock for that quantity.")
+    cur.execute(
+        "INSERT INTO SalesTransaction (transactionDatetime, paymentMethod) VALUES (NOW(), %s)",
+        (payment,),
+    )
+    sale_id = cur.lastrowid
+    left = quantity
+    for b in batches:
+        take = min(left, b["quantityRemaining"])
+        cur.execute(
+            """INSERT INTO SalesTransactionItem (transactionId, medicineId, batchId, quantitySold, unitPrice)
+               VALUES (%s, %s, %s, %s, %s)""",
+            (sale_id, medicine_id, b["batchId"], take, med["unitPrice"]),
+        )
+        cur.execute(
+            "UPDATE InventoryBatch SET quantityRemaining = quantityRemaining - %s WHERE batchId = %s",
+            (take, b["batchId"]),
+        )
+        left -= take
+        if left == 0:
+            break
+    return sale_id
+
+
 @app.route("/sales/new", methods=["GET", "POST"])
 def new_sale():
     if request.method == "POST":
         try:
             medicine_id = int(request.form["medicineId"])
-            quantity = int(request.form["quantity"])
-            payment = request.form["paymentMethod"]
-            conn = get_conn()
-            try:
-                # the stored procedure does the real work (FEFO batch, triggers, transaction)
-                result = conn.cursor().callproc("recordSale", (medicine_id, quantity, payment, 0))
-                flash(f"Sale #{result[3]} recorded.", "success")
-            finally:
-                conn.close()
-        except ValueError:
-            flash("Enter the quantity as a whole number.", "danger")
-        except Error as e:
-            flash(e.msg, "danger")
+            quantity = to_int(request.form["quantity"], "Quantity")
+            with transaction() as cur:
+                sale_id = sell_fefo(cur, medicine_id, quantity, request.form["paymentMethod"])
+            flash(f"Sale #{sale_id} recorded.", "success")
+        except (Error, SaleError, ValueError) as e:
+            flash(err_text(e), "danger")
         return redirect(url_for("new_sale"))
 
     meds = query(
@@ -417,7 +570,7 @@ def transaction():
 
 
 def err_text(e):
-    return e.msg if isinstance(e, Error) else str(e)
+    return friendly(e) if isinstance(e, Error) else str(e)
 
 
 def to_sql_datetime(value):
@@ -474,7 +627,7 @@ def salesList():
             params.append(qtyMax)
         where.append("EXISTS (SELECT 1 FROM SalesTransactionItem i WHERE " + " AND ".join(cond) + ")")
 
-    sql = "SELECT v.* FROM vwSaleTotals v"
+    sql = "SELECT v.* FROM (" + SALE_TOTALS + ") v"
     if where:
         sql += " WHERE " + " AND ".join(where)
     sql += " ORDER BY v.transactionDatetime DESC, v.transactionId DESC"
@@ -509,7 +662,7 @@ def addSale():
 
 @app.route("/sales/<int:saleId>")
 def viewSale(saleId):
-    rows = query("SELECT * FROM vwSaleTotals WHERE transactionId = %s", (saleId,))
+    rows = query("SELECT v.* FROM (" + SALE_TOTALS + ") v WHERE v.transactionId = %s", (saleId,))
     if not rows:
         abort(404)
     items = query(
@@ -617,33 +770,41 @@ def addSaleItem():
     f = request.form
     back = f.get("back", "items")
     transactionId = f.get("transactionId")
-    conn = get_conn()
     try:
         qty = to_int(f.get("quantitySold"), "Quantity")
-        cur = conn.cursor(dictionary=True)
-        cur.execute(
-            """SELECT b.medicineId, m.unitPrice
-               FROM InventoryBatch b JOIN Medicine m ON m.medicineId = b.medicineId
-               WHERE b.batchId = %s""",
-            (f.get("batchId"),),
-        )
-        batch = cur.fetchone()
-        if not batch:
-            raise SaleError("Choose a batch.")
-        price = f.get("unitPrice") or batch["unitPrice"]
-        # triggers reject expired/insufficient batches and deduct the batch stock
-        cur.execute(
-            """INSERT INTO SalesTransactionItem (transactionId, medicineId, batchId, quantitySold, unitPrice)
-               VALUES (%s, %s, %s, %s, %s)""",
-            (transactionId, batch["medicineId"], f["batchId"], qty, price),
-        )
-        conn.commit()
+        with transaction() as cur:
+            cur.execute(
+                """SELECT b.medicineId, b.expirationDate, b.quantityRemaining, m.unitPrice
+                   FROM InventoryBatch b JOIN Medicine m ON m.medicineId = b.medicineId
+                   WHERE b.batchId = %s FOR UPDATE""",
+                (f.get("batchId"),),
+            )
+            batch = cur.fetchone()
+            if not batch:
+                raise SaleError("Choose a batch.")
+            if batch["expirationDate"] <= date.today():
+                raise SaleError("Cannot sell from an expired batch.")
+            if batch["quantityRemaining"] < qty:
+                raise SaleError("Not enough stock left in that batch.")
+            cur.execute(
+                "SELECT 1 FROM SalesTransactionItem WHERE transactionId = %s AND batchId = %s",
+                (transactionId, f["batchId"]),
+            )
+            if cur.fetchone():
+                raise SaleError("That batch is already on this sale. Edit its quantity instead.")
+            price = f.get("unitPrice") or batch["unitPrice"]
+            cur.execute(
+                """INSERT INTO SalesTransactionItem (transactionId, medicineId, batchId, quantitySold, unitPrice)
+                   VALUES (%s, %s, %s, %s, %s)""",
+                (transactionId, batch["medicineId"], f["batchId"], qty, price),
+            )
+            cur.execute(
+                "UPDATE InventoryBatch SET quantityRemaining = quantityRemaining - %s WHERE batchId = %s",
+                (qty, f["batchId"]),
+            )
         flash("Item added; batch stock updated.", "success")
     except (Error, SaleError) as e:
-        conn.rollback()
         flash(err_text(e), "danger")
-    finally:
-        conn.close()
     return after_item(transactionId, back)
 
 
@@ -770,6 +931,3 @@ def salesHistoryReport():
 
 if __name__ == "__main__":
     app.run(debug=True)
-
-
-

@@ -837,113 +837,11 @@ INSERT INTO PurchaseOrderItem (orderItemId, orderId, medicineId, quantityOrdered
 
 SET FOREIGN_KEY_CHECKS = 1;
 
--- Run this AFTER pharmacyDb.sql. It adds the views, triggers, and procedure the app uses.
--- Safe to re-run: it drops and recreates its own objects (your tables and data are not touched).
-USE pharmacyDb;
-
+-- Business rules (stock deduction, expiry checks, selling the earliest-expiring batch first)
+-- now live in src/app.py. These lines remove the views and procedure from earlier versions
+-- of this file, if present. Their triggers disappear when the tables above are recreated.
 DROP VIEW IF EXISTS vwLowStock;
 DROP VIEW IF EXISTS vwMedicineStock;
 DROP VIEW IF EXISTS vwExpiringBatches;
 DROP VIEW IF EXISTS vwSaleTotals;
-DROP TRIGGER IF EXISTS trgSaleItemBeforeInsert;
-DROP TRIGGER IF EXISTS trgSaleItemAfterInsert;
 DROP PROCEDURE IF EXISTS recordSale;
-
--- Stock per medicine, counting only batches that haven't expired
-CREATE VIEW vwMedicineStock AS
-SELECT m.medicineId, m.medicineName, m.genericName, m.dosage, m.unitPrice, m.prescriptionRequired,
-       COALESCE(SUM(CASE WHEN b.expirationDate > CURDATE() THEN b.quantityRemaining END), 0) AS stock
-FROM Medicine m
-LEFT JOIN InventoryBatch b ON b.medicineId = m.medicineId
-GROUP BY m.medicineId, m.medicineName, m.genericName, m.dosage, m.unitPrice, m.prescriptionRequired;
-
--- Low stock = 50 units or fewer. (A reorderLevel column on Medicine would be a better design.)
-CREATE VIEW vwLowStock AS
-SELECT medicineId, medicineName, stock
-FROM vwMedicineStock
-WHERE stock <= 50;
-
--- Batches that still have stock but are expired or expire within 90 days
-CREATE VIEW vwExpiringBatches AS
-SELECT b.batchId, m.medicineName, b.batchNumber, b.expirationDate, b.quantityRemaining,
-       CASE WHEN b.expirationDate <= CURDATE() THEN 'Expired' ELSE 'Expiring soon' END AS status
-FROM InventoryBatch b
-JOIN Medicine m ON m.medicineId = b.medicineId
-WHERE b.quantityRemaining > 0
-  AND b.expirationDate <= DATE_ADD(CURDATE(), INTERVAL 90 DAY);
-
--- One row per sale, with item count and total
-CREATE VIEW vwSaleTotals AS
-SELECT t.transactionId, t.transactionDatetime, t.paymentMethod,
-       COUNT(i.transactionItemId) AS itemCount,
-       COALESCE(SUM(i.quantitySold * i.unitPrice), 0) AS total
-FROM SalesTransaction t
-LEFT JOIN SalesTransactionItem i ON i.transactionId = t.transactionId
-GROUP BY t.transactionId, t.transactionDatetime, t.paymentMethod;
-
-DELIMITER //
-
--- Trigger: refuse to sell from an expired batch or one without enough stock
-CREATE TRIGGER trgSaleItemBeforeInsert BEFORE INSERT ON SalesTransactionItem
-FOR EACH ROW
-BEGIN
-  DECLARE vExpiry DATE;
-  DECLARE vRemaining INT;
-  SELECT expirationDate, quantityRemaining INTO vExpiry, vRemaining
-    FROM InventoryBatch WHERE batchId = NEW.batchId;
-  IF vExpiry <= CURDATE() THEN
-    SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Cannot sell an expired batch.';
-  ELSEIF vRemaining < NEW.quantitySold THEN
-    SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Not enough stock left in that batch.';
-  END IF;
-END //
-
--- Trigger: deduct the sold quantity from the batch
-CREATE TRIGGER trgSaleItemAfterInsert AFTER INSERT ON SalesTransactionItem
-FOR EACH ROW
-BEGIN
-  UPDATE InventoryBatch
-     SET quantityRemaining = quantityRemaining - NEW.quantitySold
-   WHERE batchId = NEW.batchId;
-END //
-
--- Procedure: record a one-item sale from the earliest-expiring valid batch (FEFO)
-CREATE PROCEDURE recordSale(
-  IN pMedicineId INT, IN pQuantity INT, IN pPaymentMethod VARCHAR(20), OUT pTransactionId INT)
-BEGIN
-  DECLARE vBatchId INT;
-  DECLARE vPrice DECIMAL(10,2);
-  DECLARE EXIT HANDLER FOR SQLEXCEPTION
-  BEGIN
-    ROLLBACK;
-    RESIGNAL;
-  END;
-
-  IF pQuantity < 1 THEN
-    SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Quantity must be at least 1.';
-  END IF;
-
-  SELECT unitPrice INTO vPrice FROM Medicine WHERE medicineId = pMedicineId;
-
-  SELECT batchId INTO vBatchId FROM InventoryBatch
-   WHERE medicineId = pMedicineId
-     AND quantityRemaining >= pQuantity
-     AND expirationDate > CURDATE()
-   ORDER BY expirationDate
-   LIMIT 1;
-
-  IF vBatchId IS NULL THEN
-    SIGNAL SQLSTATE '45000'
-      SET MESSAGE_TEXT = 'No unexpired batch has enough stock for that quantity.';
-  END IF;
-
-  START TRANSACTION;
-  INSERT INTO SalesTransaction (transactionDatetime, paymentMethod)
-  VALUES (NOW(), pPaymentMethod);
-  SET pTransactionId = LAST_INSERT_ID();
-  INSERT INTO SalesTransactionItem (transactionId, medicineId, batchId, quantitySold, unitPrice)
-  VALUES (pTransactionId, pMedicineId, vBatchId, pQuantity, vPrice);
-  COMMIT;
-END //
-
-DELIMITER ;

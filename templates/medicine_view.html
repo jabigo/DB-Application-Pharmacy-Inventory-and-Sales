@@ -1,0 +1,43 @@
+{% extends "base.html" %}
+{% block title %}{{ medicine.medicineName }}{% endblock %}
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-3">
+  <h1 class="h3 mb-0">{{ medicine.medicineName }}</h1>
+  <div>
+    <a class="btn btn-outline-secondary" href="{{ url_for('editMedicine', medicineId=medicine.medicineId) }}">Edit</a>
+    <a class="btn btn-link" href="{{ url_for('medicines') }}">Back to medicines</a>
+  </div>
+</div>
+
+<dl class="row bg-white border rounded p-3 mb-4" style="max-width: 560px">
+  <dt class="col-sm-4">Medicine ID</dt><dd class="col-sm-8">{{ medicine.medicineId }}</dd>
+  <dt class="col-sm-4">Generic name</dt><dd class="col-sm-8">{{ medicine.genericName }}</dd>
+  <dt class="col-sm-4">Dosage</dt><dd class="col-sm-8">{{ medicine.dosage }}</dd>
+  <dt class="col-sm-4">Unit price</dt><dd class="col-sm-8">{{ "%.2f"|format(medicine.unitPrice) }}</dd>
+  <dt class="col-sm-4">Prescription</dt><dd class="col-sm-8">{{ 'Required' if medicine.prescriptionRequired else 'Not required' }}</dd>
+  <dt class="col-sm-4">In stock</dt>
+  <dd class="col-sm-8">
+    {{ medicine.stock }}
+    {% if medicine.stock == 0 %}<span class="badge text-bg-danger">Out of stock</span>
+    {% elif medicine.stock <= lowLevel %}<span class="badge text-bg-warning">Low stock</span>
+    {% else %}<span class="badge text-bg-success">In stock</span>{% endif %}
+  </dd>
+</dl>
+
+<h2 class="h5">Batches</h2>
+<p class="text-muted small">In-stock counts only batches that have not expired.</p>
+<table class="table table-sm table-bordered bg-white">
+  <thead>
+    <tr><th>Batch</th><th>Received</th><th>Expires</th><th>Received qty</th><th>Remaining</th><th>Unit cost</th><th>Status</th></tr>
+  </thead>
+  {% for b in batches %}
+  <tr>
+    <td>{{ b.batchNumber }}</td><td>{{ b.dateReceived }}</td><td>{{ b.expirationDate }}</td>
+    <td>{{ b.quantityReceived }}</td><td>{{ b.quantityRemaining }}</td><td>{{ "%.2f"|format(b.unitCost) }}</td>
+    <td><span class="badge {{ 'text-bg-danger' if b.status == 'Expired' else 'text-bg-success' }}">{{ b.status }}</span></td>
+  </tr>
+  {% else %}
+  <tr><td colspan="7" class="text-muted">No batches for this medicine yet.</td></tr>
+  {% endfor %}
+</table>
+{% endblock %}
