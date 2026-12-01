@@ -37,11 +37,11 @@
 
 <table class="table table-sm table-bordered bg-white mb-5">
   <thead>
-    <tr><th>Name</th><th>Generic</th><th>Dosage</th><th>Price</th><th>Prescription</th><th>In stock</th><th>Status</th><th></th></tr>
+    <tr><th>ID</th><th>Name</th><th>Generic</th><th>Dosage</th><th>Price</th><th>Prescription</th><th>In stock</th><th>Status</th><th></th></tr>
   </thead>
   {% for m in medicines %}
   <tr>
-    <td>{{ m.medicineName }}</td><td>{{ m.genericName }}</td><td>{{ m.dosage }}</td>
+    <td>{{ m.medicineId }}</td><td>{{ m.medicineName }}</td><td>{{ m.genericName }}</td><td>{{ m.dosage }}</td>
     <td>{{ "%.2f"|format(m.unitPrice) }}</td>
     <td>{{ 'Required' if m.prescriptionRequired else '' }}</td>
     <td>{{ m.stock }}</td>
@@ -60,7 +60,7 @@
     </td>
   </tr>
   {% else %}
-  <tr><td colspan="8" class="text-muted">No medicines match.</td></tr>
+  <tr><td colspan="9" class="text-muted">No medicines match.</td></tr>
   {% endfor %}
 </table>
 
