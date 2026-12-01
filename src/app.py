@@ -194,66 +194,6 @@ def deleteMedicine(medicineId):
         "Medicine deleted.", "medicines",
     )
 
-
-def sell_fefo(cur, medicine_id, quantity, payment):
-    """Sell from the earliest-expiring batches first. A sale spanning several batches is
-    recorded as one sale item per batch, and each batch's stock is reduced."""
-    cur.execute("SELECT unitPrice FROM Medicine WHERE medicineId = %s", (medicine_id,))
-    med = cur.fetchone()
-    if not med:
-        raise SaleError("Choose a medicine.")
-    cur.execute(
-        """SELECT batchId, quantityRemaining FROM InventoryBatch
-           WHERE medicineId = %s AND quantityRemaining > 0 AND expirationDate > CURDATE()
-           ORDER BY expirationDate, batchId
-           FOR UPDATE""",
-        (medicine_id,),
-    )
-    batches = cur.fetchall()
-    if sum(b["quantityRemaining"] for b in batches) < quantity:
-        raise SaleError("Not enough unexpired stock for that quantity.")
-    cur.execute(
-        "INSERT INTO SalesTransaction (transactionDatetime, paymentMethod) VALUES (NOW(), %s)",
-        (payment,),
-    )
-    sale_id = cur.lastrowid
-    left = quantity
-    for b in batches:
-        take = min(left, b["quantityRemaining"])
-        cur.execute(
-            """INSERT INTO SalesTransactionItem (transactionId, medicineId, batchId, quantitySold, unitPrice)
-               VALUES (%s, %s, %s, %s, %s)""",
-            (sale_id, medicine_id, b["batchId"], take, med["unitPrice"]),
-        )
-        cur.execute(
-            "UPDATE InventoryBatch SET quantityRemaining = quantityRemaining - %s WHERE batchId = %s",
-            (take, b["batchId"]),
-        )
-        left -= take
-        if left == 0:
-            break
-    return sale_id
-
-
-@app.route("/sales/new", methods=["GET", "POST"])
-def new_sale():
-    if request.method == "POST":
-        try:
-            medicine_id = int(request.form["medicineId"])
-            quantity = to_int(request.form["quantity"], "Quantity")
-            with transaction() as cur:
-                sale_id = sell_fefo(cur, medicine_id, quantity, request.form["paymentMethod"])
-            flash(f"Sale #{sale_id} recorded.", "success")
-        except (Error, SaleError, ValueError) as e:
-            flash(err_text(e), "danger")
-        return redirect(url_for("new_sale"))
-
-    meds = query(
-        "SELECT medicineId, medicineName, dosage, unitPrice, prescriptionRequired "
-        "FROM Medicine ORDER BY medicineName"
-    )
-    return render_template("new_sale.html", medicines=meds, payment_methods=PAYMENT_METHODS)
-
 @app.route("/suppliers")
 def suppliers():
     city = request.args.get("city") or None
@@ -590,15 +530,19 @@ def to_int(value, label):
     return n
 
 
-def sellable_batches():
-    """Unexpired batches that still have stock, for the 'add item' dropdowns."""
+def sellable_medicines():
+    # Medicines with total unexpired stock available, for the 'add item' dropdowns
     return query(
-        """SELECT b.batchId, b.batchNumber, b.expirationDate, b.quantityRemaining,
-                  m.medicineName, m.dosage, m.unitPrice
-           FROM InventoryBatch b
-           JOIN Medicine m ON m.medicineId = b.medicineId
-           WHERE b.quantityRemaining > 0 AND b.expirationDate > CURDATE()
-           ORDER BY m.medicineName, b.expirationDate"""
+        """SELECT m.medicineId, m.medicineName, m.dosage, m.unitPrice,
+                  COALESCE (SUM(b.quantityRemaining), 0) AS availableStock
+           FROM Medicine m
+           LEFT JOIN InventoryBatch b
+                  ON b.medicineId = m.medicineId
+                  AND b.quantityRemaining > 0
+                  AND b.expirationDate > CURDATE()
+           GROUP BY m.medicineId, m.medicineName, m.dosage, m.unitPrice
+           HAVING availableStock > 0
+           ORDER BY m.medicineName"""
     )
 
 @app.route("/sales")
@@ -675,7 +619,7 @@ def viewSale(saleId):
            ORDER BY i.transactionItemId""",
         (saleId,),
     )
-    return render_template("sale_view.html", sale=rows[0], items=items, batches=sellable_batches())
+    return render_template("sale_view.html", sale=rows[0], items=items, sellableMedicine=sellable_medicines())
 
 
 @app.route("/sales/<int:saleId>/edit")
@@ -760,7 +704,7 @@ def saleItems():
     )
     return render_template(
         "sale_items.html", items=items, transactions=transactions, medicines=medicines,
-        allBatches=allBatches, batches=sellable_batches(),
+        allBatches=allBatches, sellableMedicines=sellable_medicines(),
         transactionId=transactionId, medicineId=medicineId, batchId=batchId,
     )
 
@@ -770,39 +714,83 @@ def addSaleItem():
     f = request.form
     back = f.get("back", "items")
     transactionId = f.get("transactionId")
+    medicineId = f.get("medicineId")
     try:
+        if not transactionId:
+            raise SaleError("Choose a sales transaction.")
+        if not medicineId:
+            raise SaleError("Choose a medicine.")
         qty = to_int(f.get("quantitySold"), "Quantity")
+        custom_price = (f.get("unitPrice") or "").strip()
+
         with transaction() as cur:
+            cur.execute("SELECT 1 FROM SalesTransaction WHERE transactionId = %s", (transactionId,))
+            if not cur.fetchone():
+                raise SaleError("Selected sales transaction does not exist.")
+
+            cur.execute("SELECT unitPrice FROM Medicine WHERE medicineId = %s", (medicineId,))
+            med = cur.fetchone()
+            if not med:
+                raise SaleError("Selected medicine does not exist.")
+
+            if custom_price:
+                try:
+                    price = float(custom_price)
+                except ValueError:
+                    raise SaleError("Unit price must be a valid number.")
+                if price <= 0:
+                    raise SaleError("Unit price must be greater than 0.")
+            else:
+                price = med["unitPrice"]
+
             cur.execute(
-                """SELECT b.medicineId, b.expirationDate, b.quantityRemaining, m.unitPrice
-                   FROM InventoryBatch b JOIN Medicine m ON m.medicineId = b.medicineId
-                   WHERE b.batchId = %s FOR UPDATE""",
-                (f.get("batchId"),),
+                """SELECT batchId, quantityRemaining
+                   FROM InventoryBatch
+                   WHERE medicineId = %s AND quantityRemaining > 0 AND expirationDate > CURDATE()
+                   ORDER BY expirationDate, batchId
+                   FOR UPDATE""",
+                (medicineId,),
             )
-            batch = cur.fetchone()
-            if not batch:
-                raise SaleError("Choose a batch.")
-            if batch["expirationDate"] <= date.today():
-                raise SaleError("Cannot sell from an expired batch.")
-            if batch["quantityRemaining"] < qty:
-                raise SaleError("Not enough stock left in that batch.")
-            cur.execute(
-                "SELECT 1 FROM SalesTransactionItem WHERE transactionId = %s AND batchId = %s",
-                (transactionId, f["batchId"]),
-            )
-            if cur.fetchone():
-                raise SaleError("That batch is already on this sale. Edit its quantity instead.")
-            price = f.get("unitPrice") or batch["unitPrice"]
-            cur.execute(
-                """INSERT INTO SalesTransactionItem (transactionId, medicineId, batchId, quantitySold, unitPrice)
-                   VALUES (%s, %s, %s, %s, %s)""",
-                (transactionId, batch["medicineId"], f["batchId"], qty, price),
-            )
-            cur.execute(
-                "UPDATE InventoryBatch SET quantityRemaining = quantityRemaining - %s WHERE batchId = %s",
-                (qty, f["batchId"]),
-            )
-        flash("Item added; batch stock updated.", "success")
+            batches = cur.fetchall()
+            total_available = sum(b["quantityRemaining"] for b in batches)
+            if total_available < qty:
+                raise SaleError(f"Not enough unexpired stock (only {total_available} available).")
+
+            left = qty
+            batches_used = 0
+            for b in batches:
+                take = min(left, b["quantityRemaining"])
+                cur.execute(
+                    "SELECT transactionItemId FROM SalesTransactionItem WHERE transactionId = %s AND batchId = %s",
+                    (transactionId, b["batchId"]),
+                )
+                existing = cur.fetchone()
+                if existing:
+                    cur.execute(
+                        """UPDATE SalesTransactionItem
+                           SET quantitySold = quantitySold + %s, unitPrice = %s
+                           WHERE transactionItemId = %s""",
+                        (take, price, existing["transactionItemId"]),
+                    )
+                else:
+                    cur.execute(
+                        """INSERT INTO SalesTransactionItem (transactionId, medicineId, batchId, quantitySold, unitPrice)
+                           VALUES (%s, %s, %s, %s, %s)""",
+                        (transactionId, medicineId, b["batchId"], take, price),
+                    )
+                cur.execute(
+                    "UPDATE InventoryBatch SET quantityRemaining = quantityRemaining - %s WHERE batchId = %s",
+                    (take, b["batchId"]),
+                )
+                batches_used += 1
+                left -= take
+                if left == 0:
+                    break
+
+        if batches_used > 1:
+            flash(f"Item added across {batches_used} batches (FEFO); batch stocks updated.", "success")
+        else:
+            flash("Item added; batch stock updated.", "success")
     except (Error, SaleError) as e:
         flash(err_text(e), "danger")
     return after_item(transactionId, back)
@@ -929,10 +917,7 @@ def salesHistoryReport():
         rows=rows, totals=totals,
     )
 
-# ---------------------------------------------------------------------------------------
-# Inventory batches. A batch is created from an item of a received purchase order, and its
-# quantityRemaining goes down whenever a sale item is recorded against it.
-# ---------------------------------------------------------------------------------------
+# Inventory batches. A batch is created from an item of a received purchase order, and its quantityRemaining goes down whenever a sale item is recorded against it.
 BATCH_SELECT = """SELECT b.batchId, b.orderItemId, b.medicineId, b.batchNumber, b.dateReceived,
                          b.quantityReceived, b.quantityRemaining, b.unitCost, b.expirationDate,
                          m.medicineName, m.dosage,
@@ -1131,10 +1116,6 @@ def updateBatch(batchId):
 def deleteBatch(batchId):
     return run("DELETE FROM InventoryBatch WHERE batchId = %s", (batchId,), "Batch deleted.", "batches")
 
-
-# ---------------------------------------------------------------------------------------
-# Sales performance report: one overview for the month and year the user picks
-# ---------------------------------------------------------------------------------------
 @app.route("/reports/sales-performance")
 def salesPerformanceReport():
     years = [
