@@ -27,7 +27,21 @@
   </tfoot>
 </table>
 
+<h2 class="h5">Add item</h2>
+<form method="post" action="{{ url_for('addPurchaseOrderItem') }}" class="card card-body mb-4" style="max-width: 480px">
+  <input type="hidden" name="orderId" value="{{ order.orderId }}">
+  <input type="hidden" name="back" value="order">
+  <label class="form-label" for="newMedicineId">Medicine</label>
+  <select class="form-select mb-2" id="newMedicineId" name="medicineId" required>
+    {% for m in medicines %}<option value="{{ m.medicineId }}">{{ m.medicineName }} {{ m.dosage }}</option>{% endfor %}
+  </select>
+  <label class="form-label" for="quantityOrdered">Quantity ordered</label>
+  <input class="form-control mb-2" id="quantityOrdered" name="quantityOrdered" type="number" min="1" value="1" required>
+  <label class="form-label" for="unitCost">Unit cost</label>
+  <input class="form-control mb-3" id="unitCost" name="unitCost" type="number" step="0.01" min="0" required>
+  <button class="btn btn-success">Add item</button>
+</form>
+
 <a class="btn btn-outline-secondary" href="{{ url_for('purchaseOrders') }}">Back to list</a>
-<a class="btn btn-outline-success" href="{{ url_for('purchaseOrderItems', orderId=order.orderId) }}">Manage items</a>
 <a class="btn btn-outline-secondary" href="{{ url_for('editPurchaseOrder', orderId=order.orderId) }}">Edit order</a>
 {% endblock %}
