@@ -67,6 +67,17 @@
   <select class="form-select mb-2" id="newSupplierId" name="supplierId" required>
     {% for s in suppliers %}<option value="{{ s.supplierId }}">{{ s.supplierId }} - {{ s.supplierName }}</option>{% endfor %}
   </select>
+  <label class="form-label" for="orderDate">Order date</label>
+  <input class="form-control mb-2" id="orderDate" name="orderDate" type="date" value="{{ today }}" required>
+  <label class="form-label" for="expectedDeliveryDate">Expected delivery date</label>
+  <input class="form-control mb-2" id="expectedDeliveryDate" name="expectedDeliveryDate" type="date" required>
+  <label class="form-label" for="newStatus">Status</label>
+  <select class="form-select mb-2" id="newStatus" name="status" required>
+    {% for s in ['Pending', 'Received', 'Cancelled'] %}<option>{{ s }}</option>{% endfor %}
+  </select>
+  <label class="form-label" for="dateReceived">Date received</label>
+  <input class="form-control" id="dateReceived" name="dateReceived" type="date">
+  <div class="form-text mb-3">Fill this in only when the status is Received.</div>
   <button class="btn btn-success">Add purchase order</button>
 </form>
 {% endblock %}
