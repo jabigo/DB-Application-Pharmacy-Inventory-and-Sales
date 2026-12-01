@@ -625,7 +625,7 @@ def viewSale(saleId):
            ORDER BY i.transactionItemId""",
         (saleId,),
     )
-    return render_template("sale_view.html", sale=rows[0], items=items, sellableMedicine=sellable_medicines())
+    return render_template("sale_view.html", sale=rows[0], items=items, sellableMedicines=sellable_medicines())
 
 
 @app.route("/sales/<int:saleId>/edit")
