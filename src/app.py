@@ -1,7 +1,7 @@
 import calendar
 import os
 from contextlib import contextmanager
-from datetime import date, datetime, timedelta
+from datetime import date, datetime
 
 import mysql.connector
 from flask import Flask, abort, flash, redirect, render_template, request, url_for
@@ -205,12 +205,11 @@ def purchaseOrders():
 @app.route("/purchase-orders/add", methods=["POST"])
 def addPurchaseOrder():
     f = request.form
-    today = date.today()
-    expected_delivery = today + timedelta(days=7)
     return run(
         """INSERT INTO PurchaseOrder (supplierId, orderDate, expectedDeliveryDate, dateReceived, status)
            VALUES (%s, %s, %s, %s, %s)""",
-        (f["supplierId"], today, expected_delivery, None, "Pending"),
+        (f["supplierId"], date.today(), f["expectedDeliveryDate"],
+         f["dateReceived"] or None, f["status"]),
         "Purchase order added.",
         "purchaseOrders",
     )
