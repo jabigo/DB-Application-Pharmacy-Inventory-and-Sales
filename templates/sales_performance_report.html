@@ -1,0 +1,62 @@
+{% extends "base.html" %}
+{% block title %}Sales performance report{% endblock %}
+{% block content %}
+<h1 class="h3 mb-3">Sales performance report</h1>
+
+<form method="get" class="row g-2 align-items-end mb-4">
+  <div class="col-auto">
+    <label class="form-label mb-1" for="month">Month</label>
+    <select class="form-select" id="month" name="month" required>
+      <option value="" disabled {{ 'selected' if month is none }}>Select a month</option>
+      {% for num, name in months %}<option value="{{ num }}" {{ 'selected' if num == month }}>{{ name }}</option>{% endfor %}
+    </select>
+  </div>
+  <div class="col-auto">
+    <label class="form-label mb-1" for="year">Year</label>
+    <select class="form-select" id="year" name="year" required>
+      <option value="" disabled {{ 'selected' if year is none }}>Select a year</option>
+      {% for y in years %}<option value="{{ y }}" {{ 'selected' if y == year }}>{{ y }}</option>{% endfor %}
+    </select>
+  </div>
+  <div class="col-auto"><button class="btn btn-success">Generate report</button></div>
+</form>
+
+{% if not years %}
+  <p class="text-muted">No sales have been recorded yet, so there is nothing to report.</p>
+{% elif summary is none %}
+  <p class="text-muted">Pick a month and year and generate the report.</p>
+{% else %}
+  <h2 class="h5">{{ monthName }} {{ year }}</h2>
+  {% if summary.transactions == 0 %}
+    <p class="text-muted">No sales were recorded in {{ monthName }} {{ year }}.</p>
+  {% else %}
+  <div class="row row-cols-2 row-cols-md-4 g-3 mb-3">
+    <div class="col"><div class="card h-100"><div class="card-body">
+      <div class="text-muted small">Total revenue</div><div class="h4 mb-0">{{ "{:,.2f}".format(summary.revenue) }}</div>
+    </div></div></div>
+    <div class="col"><div class="card h-100"><div class="card-body">
+      <div class="text-muted small">Income</div><div class="h4 mb-0">{{ "{:,.2f}".format(summary.income) }}</div>
+    </div></div></div>
+    <div class="col"><div class="card h-100"><div class="card-body">
+      <div class="text-muted small">Transactions</div><div class="h4 mb-0">{{ summary.transactions }}</div>
+    </div></div></div>
+    <div class="col"><div class="card h-100"><div class="card-body">
+      <div class="text-muted small">Units sold</div><div class="h4 mb-0">{{ summary.unitsSold }}</div>
+    </div></div></div>
+  </div>
+  <table class="table table-sm table-bordered bg-white" style="max-width: 560px">
+    <tbody>
+      <tr><th>Total revenue</th><td class="text-end">{{ "{:,.2f}".format(summary.revenue) }}</td></tr>
+      <tr><th>Cost of the medicines sold</th><td class="text-end">{{ "{:,.2f}".format(summary.cost) }}</td></tr>
+      <tr><th>Income (revenue minus cost)</th><td class="text-end">{{ "{:,.2f}".format(summary.income) }}</td></tr>
+      <tr><th>Income as a share of revenue</th><td class="text-end">{{ "%.1f"|format(summary.margin) }}%</td></tr>
+      <tr><th>Average revenue per transaction</th><td class="text-end">{{ "{:,.2f}".format(summary.average) }}</td></tr>
+    </tbody>
+  </table>
+  <p class="text-muted small">
+    Revenue is quantity sold times the price it was sold at. Cost is quantity sold times the unit cost of the
+    inventory batch each item came from.
+  </p>
+  {% endif %}
+{% endif %}
+{% endblock %}

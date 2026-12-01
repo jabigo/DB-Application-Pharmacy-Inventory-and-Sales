@@ -13,6 +13,7 @@
     {% if request.endpoint != 'index' %}
       <div class="navbar-nav flex-wrap">
         <a class="nav-link" href="{{ url_for('medicines') }}">Medicines</a>
+        <a class="nav-link" href="{{ url_for('batches') }}">Batches</a>
         <a class="nav-link" href="{{ url_for('new_sale') }}">New sale</a>
         <a class="nav-link" href="{{ url_for('suppliers') }}">Suppliers</a>
         <a class="nav-link" href="{{ url_for('purchaseOrders') }}">Purchase orders</a>
@@ -22,6 +23,7 @@
         <a class="nav-link" href="{{ url_for('salesList') }}">Sales</a>
         <a class="nav-link" href="{{ url_for('saleItems') }}">Sale items</a>
         <a class="nav-link" href="{{ url_for('salesHistoryReport') }}">Sales history</a>
+        <a class="nav-link" href="{{ url_for('salesPerformanceReport') }}">Sales performance</a>
       </div>
     {% endif %}
   </div>

@@ -1,0 +1,90 @@
+{% extends "base.html" %}
+{% block title %}Inventory batches{% endblock %}
+{% block content %}
+<h1 class="h3 mb-4">Inventory batches</h1>
+
+<form method="get" class="row g-2 align-items-end mb-3">
+  <div class="col-auto">
+    <label class="form-label mb-0" for="medicineId">Medicine</label>
+    <select class="form-select" id="medicineId" name="medicineId">
+      <option value="">All</option>
+      {% for m in medicines %}
+      <option value="{{ m.medicineId }}" {{ 'selected' if medicineId == m.medicineId|string }}>{{ m.medicineId }} - {{ m.medicineName }} {{ m.dosage }}</option>
+      {% endfor %}
+    </select>
+  </div>
+  <div class="col-auto">
+    <label class="form-label mb-0" for="availability">Availability</label>
+    <select class="form-select" id="availability" name="availability">
+      <option value="">All</option>
+      <option value="available" {{ 'selected' if availability == 'available' }}>Available (in stock, not expired)</option>
+      <option value="soldout" {{ 'selected' if availability == 'soldout' }}>Sold out</option>
+      <option value="expired" {{ 'selected' if availability == 'expired' }}>Expired (stock left)</option>
+    </select>
+  </div>
+  <div class="col-auto">
+    <label class="form-label mb-0" for="expiryFrom">Expires from</label>
+    <input class="form-control" id="expiryFrom" name="expiryFrom" type="date" value="{{ expiryFrom or '' }}">
+  </div>
+  <div class="col-auto">
+    <label class="form-label mb-0" for="expiryTo">to</label>
+    <input class="form-control" id="expiryTo" name="expiryTo" type="date" value="{{ expiryTo or '' }}">
+  </div>
+  <div class="col-auto">
+    <button class="btn btn-success">Filter</button>
+    <a class="btn btn-outline-secondary" href="{{ url_for('batches') }}">Clear</a>
+  </div>
+</form>
+
+<table class="table table-sm table-bordered bg-white mb-5">
+  <thead>
+    <tr><th>ID</th><th>Batch</th><th>Medicine</th><th>Order item</th><th>Received</th><th>Qty received</th><th>Remaining</th><th>Unit cost</th><th>Expires</th><th>Status</th><th></th></tr>
+  </thead>
+  {% for b in batches %}
+  <tr>
+    <td>{{ b.batchId }}</td><td>{{ b.batchNumber }}</td><td>{{ b.medicineName }} {{ b.dosage }}</td>
+    <td>#{{ b.orderItemId }}</td><td>{{ b.dateReceived }}</td>
+    <td>{{ b.quantityReceived }}</td><td>{{ b.quantityRemaining }}</td>
+    <td>{{ "%.2f"|format(b.unitCost) }}</td><td>{{ b.expirationDate }}</td>
+    <td>
+      <span class="badge {{ 'text-bg-danger' if b.status == 'Expired' else ('text-bg-secondary' if b.status == 'Sold out' else 'text-bg-success') }}">{{ b.status }}</span>
+    </td>
+    <td class="text-nowrap">
+      <a class="btn btn-sm btn-outline-success" href="{{ url_for('viewBatch', batchId=b.batchId) }}">View</a>
+      <a class="btn btn-sm btn-outline-secondary" href="{{ url_for('editBatch', batchId=b.batchId) }}">Edit</a>
+      <form method="post" action="{{ url_for('deleteBatch', batchId=b.batchId) }}" class="d-inline"
+            onsubmit="return confirm('Delete this batch?')">
+        <button class="btn btn-sm btn-outline-danger">Delete</button>
+      </form>
+    </td>
+  </tr>
+  {% else %}
+  <tr><td colspan="11" class="text-muted">No batches match.</td></tr>
+  {% endfor %}
+</table>
+
+<h2 class="h5">Add batch from a received order item</h2>
+{% if waiting %}
+<form method="post" action="{{ url_for('addBatch') }}" class="card card-body" style="max-width: 560px">
+  <label class="form-label" for="orderItemId">Purchase order item</label>
+  <select class="form-select mb-3" id="orderItemId" name="orderItemId" required>
+    {% for w in waiting %}
+    <option value="{{ w.orderItemId }}">Order #{{ w.orderId }} - {{ w.medicineName }} {{ w.dosage }} - {{ w.quantityOrdered }} ordered - received {{ w.dateReceived }}</option>
+    {% endfor %}
+  </select>
+  <label class="form-label" for="batchNumber">Batch number</label>
+  <input class="form-control mb-3" id="batchNumber" name="batchNumber" maxlength="30" required>
+  <label class="form-label" for="expirationDate">Expiration date</label>
+  <input class="form-control mb-3" id="expirationDate" name="expirationDate" type="date" required>
+  <label class="form-label" for="quantityReceived">Quantity received</label>
+  <input class="form-control mb-1" id="quantityReceived" name="quantityReceived" type="number" min="1" placeholder="Leave blank to use the quantity ordered">
+  <div class="form-text mb-3">The received date, medicine and unit cost come from the purchase order item.</div>
+  <div><button class="btn btn-success">Add batch</button></div>
+</form>
+{% else %}
+<p class="text-muted">
+  No received purchase order items are waiting for a batch. Set an order's status to Received in
+  <a href="{{ url_for('purchaseOrders') }}">Purchase orders</a>, then add its items here.
+</p>
+{% endif %}
+{% endblock %}

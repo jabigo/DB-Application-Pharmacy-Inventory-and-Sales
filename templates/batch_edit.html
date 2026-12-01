@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% block title %}Edit batch{% endblock %}
+{% block content %}
+<h1 class="h3 mb-4">Edit batch {{ batch.batchNumber }}</h1>
+<form method="post" action="{{ url_for('updateBatch', batchId=batch.batchId) }}" class="card card-body" style="max-width: 480px">
+  <p class="text-muted small mb-3">
+    {{ batch.medicineName }} {{ batch.dosage }}, from purchase order item #{{ batch.orderItemId }}, received {{ batch.dateReceived }}.
+    The medicine and order item can't be changed.
+  </p>
+  <label class="form-label" for="batchNumber">Batch number</label>
+  <input class="form-control mb-3" id="batchNumber" name="batchNumber" maxlength="30" value="{{ batch.batchNumber }}" required>
+  <label class="form-label" for="expirationDate">Expiration date</label>
+  <input class="form-control mb-3" id="expirationDate" name="expirationDate" type="date" value="{{ batch.expirationDate }}" required>
+  <label class="form-label" for="quantityReceived">Quantity received</label>
+  <input class="form-control mb-1" id="quantityReceived" name="quantityReceived" type="number" min="1" max="{{ ordered }}" value="{{ batch.quantityReceived }}" required>
+  <div class="form-text mb-3">
+    {{ ordered }} were ordered and {{ batch.quantityReceived - batch.quantityRemaining }} have been sold.
+    Quantity remaining is worked out from these two numbers.
+  </div>
+  <label class="form-label" for="unitCost">Unit cost</label>
+  <input class="form-control mb-3" id="unitCost" name="unitCost" type="number" step="0.01" min="0" value="{{ batch.unitCost }}" required>
+  <div>
+    <button class="btn btn-success">Save changes</button>
+    <a class="btn btn-link" href="{{ url_for('batches') }}">Cancel</a>
+  </div>
+</form>
+{% endblock %}

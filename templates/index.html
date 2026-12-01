@@ -1,13 +1,21 @@
 {% extends "base.html" %}
 {% block content %}
 <h1 class="h3 mb-4">Dashboard</h1>
-{# one card per module; add a card here when a new page is ready (inventory batches, suppliers, sales records) #}
+{# one card per module; add a card here when a new page is ready #}
 <div class="row row-cols-1 row-cols-md-3 g-4">
   <div class="col">
     <a href="{{ url_for('medicines') }}" class="card h-100 text-decoration-none text-body">
       <div class="card-body">
         <h2 class="h5 text-success">Medicines</h2>
-        <p class="mb-0 text-muted">View medicines and their stock, and add new ones.</p>
+        <p class="mb-0 text-muted">Add, edit, view and filter medicines by stock, prescription and expiry.</p>
+      </div>
+    </a>
+  </div>
+  <div class="col">
+    <a href="{{ url_for('batches') }}" class="card h-100 text-decoration-none text-body">
+      <div class="card-body">
+        <h2 class="h5 text-success">Inventory batches</h2>
+        <p class="mb-0 text-muted">Receive stock from purchase orders and track expiry and remaining quantity.</p>
       </div>
     </a>
   </div>
@@ -80,6 +88,14 @@
       <div class="card-body">
         <h2 class="h5 text-success">Sales history report</h2>
         <p class="mb-0 text-muted">See quantity sold and revenue per medicine for a month.</p>
+      </div>
+    </a>
+  </div>
+  <div class="col">
+    <a href="{{ url_for('salesPerformanceReport') }}" class="card h-100 text-decoration-none text-body">
+      <div class="card-body">
+        <h2 class="h5 text-success">Sales performance report</h2>
+        <p class="mb-0 text-muted">See revenue, income, transactions and units sold for a month.</p>
       </div>
     </a>
   </div>
