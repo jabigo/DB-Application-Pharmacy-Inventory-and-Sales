@@ -929,5 +929,248 @@ def salesHistoryReport():
         rows=rows, totals=totals,
     )
 
+# ---------------------------------------------------------------------------------------
+# Inventory batches. A batch is created from an item of a received purchase order, and its
+# quantityRemaining goes down whenever a sale item is recorded against it.
+# ---------------------------------------------------------------------------------------
+BATCH_SELECT = """SELECT b.batchId, b.orderItemId, b.medicineId, b.batchNumber, b.dateReceived,
+                         b.quantityReceived, b.quantityRemaining, b.unitCost, b.expirationDate,
+                         m.medicineName, m.dosage,
+                         CASE WHEN b.quantityRemaining = 0 THEN 'Sold out'
+                              WHEN b.expirationDate <= CURDATE() THEN 'Expired'
+                              ELSE 'Available' END AS status
+                  FROM InventoryBatch b
+                  JOIN Medicine m ON m.medicineId = b.medicineId"""
+
+
+@app.route("/batches")
+def batches():
+    f = request.args
+    medicineId = f.get("medicineId") or None
+    availability = f.get("availability") or None
+    expiryFrom = f.get("expiryFrom") or None
+    expiryTo = f.get("expiryTo") or None
+
+    where, params = [], []
+    if medicineId:
+        where.append("b.medicineId = %s")
+        params.append(medicineId)
+    if expiryFrom:
+        where.append("b.expirationDate >= %s")
+        params.append(expiryFrom)
+    if expiryTo:
+        where.append("b.expirationDate <= %s")
+        params.append(expiryTo)
+    if availability == "available":
+        where.append("b.quantityRemaining > 0 AND b.expirationDate > CURDATE()")
+    elif availability == "soldout":
+        where.append("b.quantityRemaining = 0")
+    elif availability == "expired":
+        where.append("b.quantityRemaining > 0 AND b.expirationDate <= CURDATE()")
+
+    sql = BATCH_SELECT
+    if where:
+        sql += " WHERE " + " AND ".join(where)
+    sql += " ORDER BY b.expirationDate, b.batchId"
+    rows = query(sql, tuple(params))
+
+    medicines = query("SELECT medicineId, medicineName, dosage FROM Medicine ORDER BY medicineName")
+    # items of received orders that have not been turned into a batch yet
+    waiting = query(
+        """SELECT poi.orderItemId, poi.orderId, poi.quantityOrdered, poi.unitCost, po.dateReceived,
+                  m.medicineName, m.dosage
+           FROM PurchaseOrderItem poi
+           JOIN PurchaseOrder po ON po.orderId = poi.orderId
+           JOIN Medicine m ON m.medicineId = poi.medicineId
+           LEFT JOIN InventoryBatch b ON b.orderItemId = poi.orderItemId
+           WHERE po.status = 'Received' AND b.batchId IS NULL
+           ORDER BY po.dateReceived, poi.orderItemId"""
+    )
+    return render_template(
+        "batches.html", batches=rows, medicines=medicines, waiting=waiting,
+        medicineId=medicineId, availability=availability, expiryFrom=expiryFrom, expiryTo=expiryTo,
+    )
+
+
+@app.route("/batches/add", methods=["POST"])
+def addBatch():
+    f = request.form
+    try:
+        batchNumber = (f.get("batchNumber") or "").strip()
+        if not batchNumber:
+            raise SaleError("Batch number is required.")
+        try:
+            expiry = date.fromisoformat(f.get("expirationDate") or "")
+        except ValueError:
+            raise SaleError("Choose an expiration date.")
+        with transaction() as cur:
+            cur.execute(
+                """SELECT poi.orderItemId, poi.medicineId, poi.quantityOrdered, poi.unitCost,
+                          po.status, po.dateReceived
+                   FROM PurchaseOrderItem poi
+                   JOIN PurchaseOrder po ON po.orderId = poi.orderId
+                   WHERE poi.orderItemId = %s FOR UPDATE""",
+                (f.get("orderItemId"),),
+            )
+            item = cur.fetchone()
+            if not item:
+                raise SaleError("Choose a purchase order item.")
+            if item["status"] != "Received":
+                raise SaleError("Batches can only be created from items of received purchase orders.")
+            cur.execute("SELECT 1 FROM InventoryBatch WHERE orderItemId = %s", (item["orderItemId"],))
+            if cur.fetchone():
+                raise SaleError("That order item already has a batch.")
+            cur.execute("SELECT 1 FROM InventoryBatch WHERE batchNumber = %s", (batchNumber,))
+            if cur.fetchone():
+                raise SaleError(f"Batch number {batchNumber} is already used.")
+            qty = to_int(f.get("quantityReceived") or item["quantityOrdered"], "Quantity received")
+            if qty > item["quantityOrdered"]:
+                raise SaleError(f"Quantity received can't be more than the {item['quantityOrdered']} ordered.")
+            if expiry <= item["dateReceived"]:
+                raise SaleError(f"Expiration date must be after the date received ({item['dateReceived']}).")
+            cur.execute(
+                """INSERT INTO InventoryBatch (orderItemId, medicineId, batchNumber, dateReceived,
+                                               quantityReceived, quantityRemaining, unitCost, expirationDate)
+                   VALUES (%s, %s, %s, %s, %s, %s, %s, %s)""",
+                (item["orderItemId"], item["medicineId"], batchNumber, item["dateReceived"],
+                 qty, qty, item["unitCost"], expiry),
+            )
+        flash("Batch added.", "success")
+    except (Error, SaleError) as e:
+        flash(err_text(e), "danger")
+    return redirect(url_for("batches"))
+
+
+@app.route("/batches/<int:batchId>")
+def viewBatch(batchId):
+    rows = query(BATCH_SELECT + " WHERE b.batchId = %s", (batchId,))
+    if not rows:
+        abort(404)
+    batch = rows[0]
+    order = query(
+        """SELECT po.orderId, po.orderDate, po.dateReceived, po.status, s.supplierName, poi.quantityOrdered
+           FROM PurchaseOrderItem poi
+           JOIN PurchaseOrder po ON po.orderId = poi.orderId
+           JOIN Supplier s ON s.supplierId = po.supplierId
+           WHERE poi.orderItemId = %s""",
+        (batch["orderItemId"],),
+    )[0]
+    soldItems = query(
+        """SELECT i.transactionItemId, i.transactionId, t.transactionDatetime, i.quantitySold, i.unitPrice
+           FROM SalesTransactionItem i
+           JOIN SalesTransaction t ON t.transactionId = i.transactionId
+           WHERE i.batchId = %s
+           ORDER BY t.transactionDatetime DESC, i.transactionItemId""",
+        (batchId,),
+    )
+    return render_template("batch_view.html", batch=batch, order=order, soldItems=soldItems)
+
+
+@app.route("/batches/<int:batchId>/edit")
+def editBatch(batchId):
+    rows = query(BATCH_SELECT + " WHERE b.batchId = %s", (batchId,))
+    if not rows:
+        abort(404)
+    ordered = query(
+        "SELECT quantityOrdered FROM PurchaseOrderItem WHERE orderItemId = %s", (rows[0]["orderItemId"],)
+    )[0]["quantityOrdered"]
+    return render_template("batch_edit.html", batch=rows[0], ordered=ordered)
+
+
+@app.route("/batches/<int:batchId>/update", methods=["POST"])
+def updateBatch(batchId):
+    f = request.form
+    try:
+        batchNumber = (f.get("batchNumber") or "").strip()
+        if not batchNumber:
+            raise SaleError("Batch number is required.")
+        qty = to_int(f.get("quantityReceived"), "Quantity received")
+        try:
+            expiry = date.fromisoformat(f.get("expirationDate") or "")
+        except ValueError:
+            raise SaleError("Choose an expiration date.")
+        with transaction() as cur:
+            cur.execute(
+                """SELECT b.dateReceived, poi.quantityOrdered,
+                          b.quantityReceived - b.quantityRemaining AS sold
+                   FROM InventoryBatch b
+                   JOIN PurchaseOrderItem poi ON poi.orderItemId = b.orderItemId
+                   WHERE b.batchId = %s FOR UPDATE""",
+                (batchId,),
+            )
+            b = cur.fetchone()
+            if not b:
+                raise SaleError("That batch no longer exists.")
+            if qty < b["sold"]:
+                raise SaleError(f"Quantity received can't be less than the {b['sold']} already sold from this batch.")
+            if qty > b["quantityOrdered"]:
+                raise SaleError(f"Quantity received can't be more than the {b['quantityOrdered']} ordered.")
+            if expiry <= b["dateReceived"]:
+                raise SaleError(f"Expiration date must be after the date received ({b['dateReceived']}).")
+            cur.execute(
+                "SELECT 1 FROM InventoryBatch WHERE batchNumber = %s AND batchId <> %s", (batchNumber, batchId)
+            )
+            if cur.fetchone():
+                raise SaleError(f"Batch number {batchNumber} is already used.")
+            # quantity remaining follows from what was received and what has already been sold
+            cur.execute(
+                """UPDATE InventoryBatch
+                   SET batchNumber = %s, expirationDate = %s, quantityReceived = %s,
+                       quantityRemaining = %s, unitCost = %s
+                   WHERE batchId = %s""",
+                (batchNumber, expiry, qty, qty - b["sold"], f["unitCost"], batchId),
+            )
+        flash("Batch updated.", "success")
+        return redirect(url_for("viewBatch", batchId=batchId))
+    except (Error, SaleError) as e:
+        flash(err_text(e), "danger")
+        return redirect(url_for("editBatch", batchId=batchId))
+
+
+@app.route("/batches/<int:batchId>/delete", methods=["POST"])
+def deleteBatch(batchId):
+    return run("DELETE FROM InventoryBatch WHERE batchId = %s", (batchId,), "Batch deleted.", "batches")
+
+
+# ---------------------------------------------------------------------------------------
+# Sales performance report: one overview for the month and year the user picks
+# ---------------------------------------------------------------------------------------
+@app.route("/reports/sales-performance")
+def salesPerformanceReport():
+    years = [
+        r["year"] for r in query(
+            "SELECT DISTINCT YEAR(transactionDatetime) AS year FROM SalesTransaction ORDER BY year DESC")
+    ]
+    months = [(i, calendar.month_name[i]) for i in range(1, 13)]
+    month = request.args.get("month", type=int)
+    year = request.args.get("year", type=int)
+    summary = None
+
+    if month is not None and year is not None:
+        if month not in range(1, 13) or year not in years:
+            flash("Choose a month and year from the lists.", "danger")
+        else:
+            summary = query(
+                """SELECT COUNT(DISTINCT t.transactionId) AS transactions,
+                          COALESCE(SUM(i.quantitySold), 0) AS unitsSold,
+                          COALESCE(SUM(i.quantitySold * i.unitPrice), 0) AS revenue,
+                          COALESCE(SUM(i.quantitySold * b.unitCost), 0) AS cost
+                   FROM SalesTransaction t
+                   LEFT JOIN SalesTransactionItem i ON i.transactionId = t.transactionId
+                   LEFT JOIN InventoryBatch b ON b.batchId = i.batchId
+                   WHERE MONTH(t.transactionDatetime) = %s AND YEAR(t.transactionDatetime) = %s""",
+                (month, year),
+            )[0]
+            # income = revenue minus what the medicines sold had cost to buy
+            summary["income"] = summary["revenue"] - summary["cost"]
+            summary["average"] = summary["revenue"] / summary["transactions"] if summary["transactions"] else 0
+            summary["margin"] = summary["income"] / summary["revenue"] * 100 if summary["revenue"] else 0
+
+    return render_template(
+        "sales_performance_report.html", years=years, months=months, month=month, year=year,
+        monthName=calendar.month_name[month] if month in range(1, 13) else None, summary=summary,
+    )
+
+
 if __name__ == "__main__":
     app.run(debug=True)

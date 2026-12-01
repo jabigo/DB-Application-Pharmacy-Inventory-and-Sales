@@ -1,0 +1,41 @@
+{% extends "base.html" %}
+{% block title %}Batch {{ batch.batchNumber }}{% endblock %}
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-3">
+  <h1 class="h3 mb-0">Batch {{ batch.batchNumber }}</h1>
+  <div>
+    <a class="btn btn-outline-secondary" href="{{ url_for('editBatch', batchId=batch.batchId) }}">Edit</a>
+    <a class="btn btn-link" href="{{ url_for('batches') }}">Back to batches</a>
+  </div>
+</div>
+
+<dl class="row bg-white border rounded p-3 mb-4" style="max-width: 560px">
+  <dt class="col-sm-5">Batch ID</dt><dd class="col-sm-7">{{ batch.batchId }}</dd>
+  <dt class="col-sm-5">Medicine</dt>
+  <dd class="col-sm-7"><a href="{{ url_for('viewMedicine', medicineId=batch.medicineId) }}">{{ batch.medicineName }} {{ batch.dosage }}</a></dd>
+  <dt class="col-sm-5">Purchase order</dt>
+  <dd class="col-sm-7"><a href="{{ url_for('viewPurchaseOrder', orderId=order.orderId) }}">#{{ order.orderId }}</a> from {{ order.supplierName }} (item #{{ batch.orderItemId }})</dd>
+  <dt class="col-sm-5">Date received</dt><dd class="col-sm-7">{{ batch.dateReceived }}</dd>
+  <dt class="col-sm-5">Quantity received</dt><dd class="col-sm-7">{{ batch.quantityReceived }} of {{ order.quantityOrdered }} ordered</dd>
+  <dt class="col-sm-5">Quantity remaining</dt><dd class="col-sm-7">{{ batch.quantityRemaining }}</dd>
+  <dt class="col-sm-5">Unit cost</dt><dd class="col-sm-7">{{ "%.2f"|format(batch.unitCost) }}</dd>
+  <dt class="col-sm-5">Expiration date</dt><dd class="col-sm-7">{{ batch.expirationDate }}</dd>
+  <dt class="col-sm-5">Status</dt>
+  <dd class="col-sm-7">
+    <span class="badge {{ 'text-bg-danger' if batch.status == 'Expired' else ('text-bg-secondary' if batch.status == 'Sold out' else 'text-bg-success') }}">{{ batch.status }}</span>
+  </dd>
+</dl>
+
+<h2 class="h5">Sold from this batch</h2>
+<table class="table table-sm table-bordered bg-white">
+  <thead><tr><th>Sale</th><th>Date</th><th>Quantity</th><th>Unit price</th></tr></thead>
+  {% for i in soldItems %}
+  <tr>
+    <td><a href="{{ url_for('viewSale', saleId=i.transactionId) }}">#{{ i.transactionId }}</a></td>
+    <td>{{ i.transactionDatetime }}</td><td>{{ i.quantitySold }}</td><td>{{ "%.2f"|format(i.unitPrice) }}</td>
+  </tr>
+  {% else %}
+  <tr><td colspan="4" class="text-muted">Nothing has been sold from this batch yet.</td></tr>
+  {% endfor %}
+</table>
+{% endblock %}
