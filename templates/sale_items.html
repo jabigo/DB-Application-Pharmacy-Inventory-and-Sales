@@ -74,10 +74,11 @@
     <option value="{{ t.transactionId }}" {{ 'selected' if transactionId == t.transactionId|string }}>#{{ t.transactionId }} - {{ t.transactionDatetime.strftime('%Y-%m-%d %H:%M') }}</option>
     {% endfor %}
   </select>
-  <label class="form-label" for="newBatch">Batch</label>
-  <select class="form-select mb-2" id="newBatch" name="batchId" required>
-    {% for b in batches %}
-    <option value="{{ b.batchId }}">{{ b.medicineName }} {{ b.dosage }} - {{ b.batchNumber }}, exp {{ b.expirationDate }}, {{ b.quantityRemaining }} left</option>
+  <label class="form-label" for="newMedicine">Medicine</label>
+  <select class="form-select mb-2" id="newMedicine" name="medicineId" required>
+    <option value="">Choose a medicine...</option>
+    {% for m in sellableMedicines %}
+    <option value="{{ m.medicineId }}">{{ m.medicineName }} {{ m.dosage }} — {{ m.availableStock }} in stock ({{ "%.2f"|format(m.unitPrice) }})</option>
     {% endfor %}
   </select>
   <label class="form-label" for="newQty">Quantity sold</label>

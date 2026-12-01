@@ -301,7 +301,7 @@ def addPurchaseOrder():
     return run(
         """INSERT INTO PurchaseOrder (supplierId, orderDate, expectedDeliveryDate, dateReceived, status)
            VALUES (%s, %s, %s, %s, %s)""",
-        (f["supplierId"], date.today(), f["expectedDeliveryDate"],
+        (f["supplierId"], f["orderDate"], f["expectedDeliveryDate"],
          f["dateReceived"] or None, f["status"]),
         "Purchase order added.",
         "purchaseOrders",
