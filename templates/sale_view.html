@@ -42,10 +42,11 @@
 <form method="post" action="{{ url_for('addSaleItem') }}" class="card card-body mb-4" style="max-width: 480px">
   <input type="hidden" name="transactionId" value="{{ sale.transactionId }}">
   <input type="hidden" name="back" value="sale">
-  <label class="form-label" for="batchId">Batch</label>
-  <select class="form-select mb-2" id="batchId" name="batchId" required>
-    {% for b in batches %}
-    <option value="{{ b.batchId }}">{{ b.medicineName }} {{ b.dosage }} - {{ b.batchNumber }}, exp {{ b.expirationDate }}, {{ b.quantityRemaining }} left ({{ "%.2f"|format(b.unitPrice) }})</option>
+  <label class="form-label" for="medicineId">Medicine</label>
+  <select class="form-select mb-2" id="medicineId" name="medicineId" required>
+    <option value="">Choose a medicine...</option>
+    {% for m in sellableMedicines %}
+      <option value="{{ m.medicineId }}">{{ m.medicineName }} {{ m.dosage }} — {{ m.availableStock }} in stock ({{ "%.2f"|format(m.unitPrice) }})</option>
     {% endfor %}
   </select>
   <label class="form-label" for="quantitySold">Quantity sold</label>
